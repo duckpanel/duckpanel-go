@@ -1,0 +1,328 @@
+package duckpanel
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/duckpanel/duckpanel-go/internal"
+)
+
+type request struct {
+	internal.Batch
+	raw []byte
+	at  time.Time
+}
+
+func server(t *testing.T, respond func(int) int) (Option, <-chan request) {
+	ch := make(chan request, 5000)
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/v1/batch" || r.URL.Query().Get("key") != "k&?" {
+			t.Error(r.URL)
+		}
+		raw, _ := io.ReadAll(r.Body)
+		z, e := gzip.NewReader(bytes.NewReader(raw))
+		if e != nil {
+			t.Error(e)
+			return
+		}
+		var b internal.Batch
+		if e = json.NewDecoder(z).Decode(&b); e != nil || len(b.Events) == 0 || len(b.Events) > 500 || len(b.ID) != 36 || b.SDK.Name != "go" || b.SDK.Version != Version {
+			t.Error("bad batch", e)
+		}
+		n := int(count.Add(1))
+		ch <- request{b, raw, time.Now()}
+		status := 204
+		if respond != nil {
+			status = respond(n)
+		}
+		if status == 0 {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(srv.Close)
+	return WithEndpoint(srv.URL + "/"), ch
+}
+
+func next(t *testing.T, ch <-chan request, d time.Duration) request {
+	t.Helper()
+	select {
+	case b := <-ch:
+		return b
+	case <-time.After(d):
+		t.Fatal("missing request")
+		return request{}
+	}
+}
+
+func finish(t *testing.T, c *Client) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConcurrentDelivery(t *testing.T) {
+	ep, ch := server(t, nil)
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()))
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range 500 {
+				c.Track(fmt.Sprint(i*500+j), nil)
+			}
+		}()
+	}
+	wg.Wait()
+	finish(t, c)
+	seen := map[string]int{}
+	for len(ch) > 0 {
+		for _, e := range (<-ch).Events {
+			seen[e.Event]++
+		}
+	}
+	for i := range 4000 {
+		if seen[fmt.Sprint(i)] != 1 {
+			t.Fatalf("%d delivered %d times", i, seen[fmt.Sprint(i)])
+		}
+	}
+}
+
+func TestSerialAndFrozen(t *testing.T) {
+	release := make(chan struct{})
+	ep, ch := server(t, func(n int) int {
+		if n == 1 {
+			<-release
+			return 429
+		}
+		return 400
+	})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithFlushAt(1))
+	done := make(chan struct{})
+	go func() { c.Track("a", nil); c.Track("b", nil); close(done) }()
+	a := next(t, ch, time.Second)
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("blocked on HTTP")
+	}
+	select {
+	case <-ch:
+		t.Fatal("parallel request")
+	case <-time.After(100 * time.Millisecond):
+	}
+	start := time.Now()
+	unblock()
+	if next(t, ch, time.Second).Events[0].Event != "b" {
+		t.Fatal("blocked behind retry")
+	}
+	b := next(t, ch, 2*time.Second)
+	if !bytes.Equal(a.raw, b.raw) || b.at.Sub(start) < 790*time.Millisecond {
+		t.Fatal("bad retry")
+	}
+	finish(t, c)
+	if len(ch) > 0 {
+		t.Fatal("retried 400")
+	}
+}
+
+func TestTimeout(t *testing.T) {
+	ep, ch := server(t, func(n int) int {
+		if n == 1 {
+			time.Sleep(400 * time.Millisecond)
+		}
+		return 200
+	})
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithRequestTimeout(150*time.Millisecond), WithFlushAt(1))
+	c.Track("slow", nil)
+	a, b := next(t, ch, time.Second), next(t, ch, 2*time.Second)
+	if b.at.Sub(a.at) < 900*time.Millisecond || !bytes.Equal(a.raw, b.raw) {
+		t.Fatal("timeout retry")
+	}
+	finish(t, c)
+}
+
+func TestRestart(t *testing.T) {
+	ep, ch := server(t, func(n int) int {
+		if n == 1 {
+			return 503
+		}
+		return 200
+	})
+	opts := []Option{ep, WithStorageDirectory(t.TempDir()), WithFlushInterval(time.Minute)}
+	c := New("k&?", opts...)
+	c.Track("saved", nil, WithTTL(map[string]any{"days": 2}))
+	// Simulate kill after Track returns, without a final flush.
+	c.stop()
+	<-c.done
+	finish(t, New("k&?", opts...))
+	a := next(t, ch, time.Second)
+	if e := a.Events[0]; e.TTLDays != 2 || e.Time <= 0 || e.DistinctID == "" || len(e.Props) == 0 {
+		t.Fatal(e)
+	}
+	c = New("k&?", opts...)
+	b := next(t, ch, 750*time.Millisecond)
+	if !bytes.Equal(a.raw, b.raw) {
+		t.Fatal("changed on restart")
+	}
+	finish(t, c)
+	finish(t, New("k&?", opts...))
+	if len(ch) > 0 {
+		t.Fatal("resent after close")
+	}
+}
+
+func TestCorrupt(t *testing.T) {
+	ep, ch := server(t, nil)
+	dir := t.TempDir()
+	var warnings []string
+	opts := []Option{ep, WithStorageDirectory(dir), WithLogger(func(s string) { warnings = append(warnings, s) })}
+	c := New("k&?", opts...)
+	c.Track("old", nil)
+	c.stop()
+	<-c.done
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	if len(files) != 1 {
+		t.Fatal(files)
+	}
+	for _, bad := range []string{"garbage", `{"Queue":[`} {
+		warnings = nil
+		if err := os.WriteFile(files[0], []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c = New("k&?", opts...)
+		c.Track("fresh", nil)
+		finish(t, c)
+		b := next(t, ch, time.Second)
+		if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "duckpanel: ") || len(b.Events) != 1 || b.Events[0].Event != "fresh" {
+			t.Fatal(warnings, b)
+		}
+	}
+}
+
+func TestLimitsAndInterval(t *testing.T) {
+	ep, ch := server(t, nil)
+	var warnings []string
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithLogger(func(s string) { warnings = append(warnings, s) }), WithFlushAt(501), WithMaxQueuedEvents(0), WithFlushInterval(0), WithRequestTimeout(-1))
+	start := time.Now()
+	for i := range 101 {
+		c.Track(fmt.Sprint(i), nil)
+	}
+	b := next(t, ch, 2*time.Second)
+	if b.at.Sub(start) < 900*time.Millisecond || len(b.Events) != 100 || b.Events[0].Event != "1" || b.SDK.Dropped != 1 || len(warnings) != 4 {
+		t.Fatal(warnings, len(b.Events), b.SDK)
+	}
+	if err := c.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	c.Track("last", nil)
+	finish(t, c)
+	if next(t, ch, time.Second).SDK.Dropped != 0 {
+		t.Fatal("double counted")
+	}
+}
+
+func TestBuiltEviction(t *testing.T) {
+	release := make(chan struct{})
+	ep, ch := server(t, func(n int) int { <-release; return 204 })
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithMaxQueuedEvents(100))
+	for i := range 200 {
+		c.Track(fmt.Sprint(i), nil)
+		if i == 49 {
+			next(t, ch, time.Second)
+		}
+	}
+	unblock()
+	finish(t, c)
+	for _, name := range []string{"100", "150"} {
+		b := next(t, ch, time.Second)
+		if b.SDK.Dropped != 50 || b.Events[0].Event != name {
+			t.Fatal(b.SDK, name)
+		}
+	}
+}
+
+func TestInitAndDefaults(t *testing.T) {
+	ep, ch := server(t, nil)
+	var warnings []string
+	c := Init("k&?", ep, WithStorageDirectory(t.TempDir()), WithLogger(func(s string) { warnings = append(warnings, s) }))
+	defer singleton.Store(nil)
+	if Init("other", WithFlushAt(1)) != c || len(warnings) != 1 || !strings.HasPrefix(warnings[0], "duckpanel: ") {
+		t.Fatal(warnings)
+	}
+	var settings config
+	if err := c.call(context.Background(), func(w *worker) { settings = w.config }); err != nil {
+		t.Fatal(err)
+	}
+	if settings.at != 50 || settings.interval != 10*time.Second || settings.limit != 10000 || settings.timeout != 30*time.Second {
+		t.Fatal(settings)
+	}
+	Track("kept", nil)
+	finish(t, c)
+	if next(t, ch, time.Second).Events[0].Event != "kept" {
+		t.Fatal("changed settings")
+	}
+}
+
+func TestFlushDeadline(t *testing.T) {
+	release := make(chan struct{})
+	ep, ch := server(t, func(n int) int { <-release; return 204 })
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()))
+	c.Track("pending", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := c.Flush(ctx); err != context.DeadlineExceeded {
+		t.Fatal(err)
+	}
+	next(t, ch, time.Second)
+	unblock()
+	finish(t, c)
+	if len(ch) != 0 {
+		t.Fatal("duplicate after cancelled flush")
+	}
+}
+
+func TestNetworkAndServerBackoff(t *testing.T) {
+	ep, ch := server(t, func(n int) int {
+		switch n {
+		case 1:
+			return 0
+		case 2:
+			return 503
+		}
+		return 204
+	})
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithFlushAt(1))
+	c.Track("offline", nil)
+	a := next(t, ch, time.Second)
+	b := next(t, ch, 2*time.Second)
+	d := next(t, ch, 3*time.Second)
+	if !bytes.Equal(a.raw, b.raw) || !bytes.Equal(b.raw, d.raw) || b.at.Sub(a.at) < 790*time.Millisecond || d.at.Sub(b.at) < 1590*time.Millisecond {
+		t.Fatal("retry bytes or backoff changed")
+	}
+	finish(t, c)
+}

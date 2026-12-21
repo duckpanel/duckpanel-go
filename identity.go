@@ -1,0 +1,165 @@
+package duckpanel
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+	"unicode/utf8"
+
+	"github.com/duckpanel/duckpanel-go/internal"
+)
+
+type crumb struct {
+	Time    int64           `json:"t"`
+	Kind    string          `json:"kind"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+func (w *worker) remember(e internal.Event, props map[string]any) {
+	c := crumb{Time: e.Time, Kind: "event", Message: e.Event}
+	if len(props) > 0 {
+		var merged map[string]json.RawMessage
+		if json.Unmarshal(e.Props, &merged) == nil {
+			for key := range merged {
+				if _, ok := props[key]; !ok {
+					delete(merged, key)
+				}
+			}
+			c.Data, _ = json.Marshal(merged)
+		}
+	}
+	c.fit()
+	if len(w.trail) == 100 {
+		copy(w.trail, w.trail[1:])
+		w.trail = w.trail[:99]
+	}
+	w.trail = append(w.trail, c)
+}
+
+func (w *worker) distinctID() string {
+	if w.User != "" {
+		return w.User
+	}
+	return w.Anonymous
+}
+
+func (w *worker) track(name string, props map[string]any, ttl any) {
+	if w.out() {
+		return
+	}
+	now := w.now()
+	session := w.session
+	if now.Sub(w.lastTrack) > 30*time.Minute {
+		session = internal.UUID()
+	}
+	super := make(map[string]any, len(w.Super))
+	for k, v := range w.Super {
+		super[k] = v
+	}
+	raw := internal.ValidateTrack(name, w.warn, super, w.auto, map[string]any{"$session_id": session}, props)
+	if raw == nil {
+		w.Dropped++
+		w.save()
+		return
+	}
+	w.session, w.lastTrack = session, now
+	e := internal.Event{Event: name, Time: now.UnixMilli(), DistinctID: w.distinctID(), Props: raw, TTLDays: w.defaultTTL.ForEvent(name, now, ttl, w.warn)}
+	w.remember(e, props)
+	w.enqueue(e)
+}
+
+func (c *Client) Identify(id string) {
+	_ = c.call(context.Background(), func(w *worker) {
+		if w.out() {
+			return
+		}
+		if id == "" || !utf8.ValidString(id) {
+			w.warn("duckpanel: identify needs a valid user ID, ignored")
+			return
+		}
+		if id == w.distinctID() {
+			return
+		}
+		w.User = id
+		w.track("$identify", map[string]any{"$anon_distinct_id": w.Anonymous}, nil)
+	})
+}
+
+func (c *Client) Register(props map[string]any) {
+	_ = c.call(context.Background(), func(w *worker) {
+		if w.out() {
+			return
+		}
+		raw := internal.ValidateTrack("register", w.warn, props)
+		if raw == nil {
+			return
+		}
+		if err := json.Unmarshal(raw, &w.Super); err == nil {
+			w.save()
+		}
+	})
+}
+
+func (c *Client) SetUserProperties(props map[string]any) {
+	c.Track("$set", map[string]any{"$set": props})
+}
+func (c *Client) SetOnce(props map[string]any) {
+	c.Track("$set_once", map[string]any{"$set_once": props})
+}
+func (c *Client) Increment(name string, by ...float64) {
+	amount := 1.0
+	if len(by) > 0 {
+		amount = by[0]
+	}
+	c.Track("$add", map[string]any{"$add": map[string]any{name: amount}})
+}
+
+func (c *Client) Reset() {
+	_ = c.call(context.Background(), func(w *worker) {
+		w.User = ""
+		w.Anonymous = internal.UUID()
+		w.Super = nil
+		w.session = internal.UUID()
+		w.lastTrack = w.now()
+		w.generation++
+		w.trail = nil
+		w.save()
+	})
+}
+
+func (w *worker) out() bool {
+	if w.OptedOut != nil {
+		return *w.OptedOut
+	}
+	return w.outByDefault
+}
+
+func (c *Client) consent(out bool) {
+	_ = c.call(context.Background(), func(w *worker) {
+		w.OptedOut = &out
+		if out {
+			w.Queue = internal.Queue{}
+		}
+		w.generation++
+		w.trail = nil
+		w.save()
+	})
+}
+func (c *Client) OptIn()  { c.consent(false) }
+func (c *Client) OptOut() { c.consent(true) }
+func (c *Client) HasOptedOut() bool {
+	var out bool
+	_ = c.call(context.Background(), func(w *worker) { out = w.out() })
+	return out
+}
+
+func Identify(id string)                     { singleton.Load().Identify(id) }
+func Register(props map[string]any)          { singleton.Load().Register(props) }
+func SetUserProperties(props map[string]any) { singleton.Load().SetUserProperties(props) }
+func SetOnce(props map[string]any)           { singleton.Load().SetOnce(props) }
+func Increment(name string, by ...float64)   { singleton.Load().Increment(name, by...) }
+func Reset()                                 { singleton.Load().Reset() }
+func OptIn()                                 { singleton.Load().OptIn() }
+func OptOut()                                { singleton.Load().OptOut() }
+func HasOptedOut() bool                      { return singleton.Load().HasOptedOut() }
