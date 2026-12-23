@@ -51,7 +51,11 @@ func TestWire(t *testing.T) {
 			if BatchPath("test") != want["_url"] {
 				t.Fatal("request target")
 			}
-			delete(want, "_url")
+			for key := range want {
+				if strings.HasPrefix(key, "_") {
+					delete(want, key)
+				}
+			}
 			body, err := BuildBatch(b.ID, b.SDK, b.Events)
 			if err != nil {
 				t.Fatal(err)
