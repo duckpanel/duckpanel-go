@@ -39,13 +39,16 @@ func TestCaptureSavedBeforeReturn(t *testing.T) {
 	if e.Event != "$error" || e.Time < start || e.Time > time.Now().UnixMilli() || e.DistinctID != "u" || p["$error_type"].(string) == "" || p["$error_message"] != "bad" || p["$handled"] != true || p["$fatal"] != false || p["$environment"] != "development" || p["$release"] != "1+2" || p["$platform"] == nil || len(p["$session_id"].(string)) != 36 || p["$repeats"] != float64(0) || p["$context"] == nil {
 		t.Fatal("report shape")
 	}
+	if got := p["$mechanism"]; got != "exception" {
+		t.Errorf("$mechanism = %v, want exception", got)
+	}
 	trail := p["$trail"].([]any)
 	if len(trail) != 2 || trail[0].(map[string]any)["data"] == nil || trail[1].(map[string]any)["message"] != "$identify" {
 		t.Fatal(trail)
 	}
 	f := p["$frames"].([]any)[0].(map[string]any)
 	// This goroutine contains only SDK code before runtime.goexit.
-	if f["in_app"] != false || f["function"] == nil || f["file"] == nil || f["line"] == nil || f["column"] == nil {
+	if _, hasColumn := f["column"]; hasColumn || f["in_app"] != false || f["function"] == nil || f["file"] == nil || f["line"] == nil {
 		t.Fatal(f)
 	}
 }

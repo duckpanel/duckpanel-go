@@ -30,7 +30,7 @@ func TestCaptureSites(t *testing.T) {
 	}
 	for i, p := range reports {
 		top := p["$frames"].([]any)[0].(map[string]any)
-		if top["function"] != function || top["file"] != file || top["line"] != float64(lines[i]) || top["in_app"] != true || top["column"] != float64(0) {
+		if _, hasColumn := top["column"]; hasColumn || top["function"] != function || top["file"] != file || top["line"] != float64(lines[i]) || top["in_app"] != true {
 			t.Errorf("report %d: got %v, want %s at %s:%d in app", i, top, function, file, lines[i])
 		}
 	}

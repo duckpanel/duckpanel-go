@@ -30,7 +30,6 @@ type frame struct {
 	Function string `json:"function"`
 	File     string `json:"file"`
 	Line     int    `json:"line"`
-	Column   int    `json:"column"`
 	App      bool   `json:"in_app"`
 }
 
@@ -49,7 +48,7 @@ func stack() []frame {
 			continue
 		}
 		app := !strings.HasPrefix(f.File, runtime.GOROOT()+"/")
-		out = append(out, frame{cut(f.Function, 1024), cut(f.File, 1024), f.Line, 0, app})
+		out = append(out, frame{cut(f.Function, 1024), cut(f.File, 1024), f.Line, app})
 	}
 	return out
 }
@@ -113,6 +112,7 @@ func (c *Client) report(err error, fields map[string]any, cfg config, generation
 	}
 	frames := stack()
 	p := map[string]any{
+		"$mechanism":     "exception",
 		"$error_type":    cut(strings.TrimPrefix(fmt.Sprintf("%T", err), "*"), 1024),
 		"$error_message": cut(err.Error(), 8192), "$handled": true, "$fatal": false,
 		"$environment": cut(reportEnvironment(cfg.environment), 1024), "$repeats": 0,

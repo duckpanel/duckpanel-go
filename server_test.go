@@ -118,6 +118,9 @@ func TestServerErrorIdentity(t *testing.T) {
 			if warnings != 0 || len(events) != 1 || events[0].DistinctID != tc.want {
 				t.Fatalf("want ID %q without warnings, got %d warnings and events %v", tc.want, warnings, events)
 			}
+			if got := properties(t, events[0])["$mechanism"]; got != "exception" {
+				t.Errorf("$mechanism = %v, want exception", got)
+			}
 		})
 	}
 }
