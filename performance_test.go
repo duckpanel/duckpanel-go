@@ -49,11 +49,11 @@ func TestPerformanceSample(t *testing.T) {
 		}
 		return *s.Sample
 	}
-	c := New("key", WithStorageDirectory(dir))
+	c := New("key", offlineEndpoint(t), WithStorageDirectory(dir))
 	c.stop()
 	<-c.done
 	sample := read()
-	c = New("key", WithStorageDirectory(dir))
+	c = New("key", offlineEndpoint(t), WithStorageDirectory(dir))
 	defer func() { c.stop(); <-c.done }()
 	for _, step := range []func(){nil, c.Reset, c.OptOut, c.OptIn} {
 		if step != nil {
@@ -73,7 +73,7 @@ func TestPerformanceSampleMigration(t *testing.T) {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		c := New("key", WithStorageDirectory(dir), newFakeClock().option())
+		c := New("key", offlineEndpoint(t), WithStorageDirectory(dir), newFakeClock().option())
 		c.stop()
 		<-c.done
 		s, err := internal.Load(path)
