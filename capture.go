@@ -71,6 +71,9 @@ func stack(fatal bool) []frame {
 			out = out[:0]
 			continue
 		}
+		if fatal && len(out) == 0 && (strings.HasPrefix(f.Function, "runtime.") || strings.HasPrefix(f.Function, "internal/runtime/")) {
+			continue
+		}
 		if !fatal && len(out) == 0 && strings.HasPrefix(f.Function, prefix) {
 			continue
 		}

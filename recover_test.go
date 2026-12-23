@@ -113,3 +113,31 @@ func TestRecoverSkipped(t *testing.T) {
 	check(c)
 	check(nil)
 }
+
+func panicSliceIndex() {
+	var values []int
+	_ = values[0]
+}
+
+func panicNilMap() {
+	var values map[string]int
+	values["key"] = 1
+}
+
+func TestRecoverRuntime(t *testing.T) {
+	for name, f := range map[string]func(){"panicSliceIndex": panicSliceIndex, "panicNilMap": panicNilMap} {
+		t.Run(name, func(t *testing.T) {
+			var p map[string]any
+			c := New("k&?", offlineEndpoint(t), newFakeClock().option(), WithStorageDirectory(t.TempDir()), WithBeforeSend(func(m map[string]any) map[string]any { p = m; return nil }))
+			defer finish(t, c)
+			got := runRecover(c.Recover, f)
+			if _, ok := got.(runtime.Error); !ok {
+				t.Fatalf("re-panic = %T, want runtime.Error", got)
+			}
+			top := p["$frames"].([]any)[0].(map[string]any)
+			if !strings.HasSuffix(top["function"].(string), "."+name) {
+				t.Fatalf("top frame = %v, want %s", top["function"], name)
+			}
+		})
+	}
+}
