@@ -100,6 +100,28 @@ if err != nil {
 
 Error reports from both clients set `$mechanism` to `exception` and include a line number in each frame but omit the column because Go provides none.
 
+## Timings
+
+```go
+client.Time("import")
+// Import n rows.
+client.TimeEnd("import", map[string]any{"rows": n})
+```
+
+The device client measures whole milliseconds on a monotonic clock. Timings omit super properties. You can run up to 100 timers at once. The client warns on misuse and drops timings over 24 hours.
+
+## Screens
+
+Call `client.Screen(name)` to set `$screen_name` on error reports. The client sends the name as given, truncated to 200 characters. Keep IDs out of names. For paths, use `client.Screen(duckpanel.RouteName(path))`.
+
+## Panics
+
+Put `defer client.Recover()` at the top of `main` or a goroutine. It reports a panic as unhandled and fatal, then panics again with the same value so the program crashes as before. It skips `runtime.Goexit` and `http.ErrAbortHandler`.
+
+## Performance options
+
+The device client accepts `WithPerformance` and `WithPerformanceSampleRate` for contract compatibility. Go measures no performance metrics automatically.
+
 ## Server
 
 Install the module as in [Quick start](#quick-start). Share one
@@ -213,7 +235,7 @@ hooks because `signal.Notify` would change the default SIGTERM behaviour.
 
 ## Conformance
 
-The server client meets duckpanel contract 1.3. The device client meets contract 1.2 for now.
+Both clients meet duckpanel contract 1.3 in the untagged suite.
 
-- [Device](docs/conformance/contract-1.2.txt) — 50 PASS / 0 FAIL / 5 SKIP
+- [Device](docs/conformance/contract-1.3.txt) — 59 PASS / 0 FAIL / 18 SKIP (contract v1.3.0, untagged suite). Skips cover platform limits and features unavailable in headless Go (native crashes, app start, frames, network monitoring, hangs, exit reasons and screenshots).
 - [Server](docs/conformance/contract-1.3-server.txt) — 46 PASS / 0 FAIL / 1 SKIP (contract v1.3.0, untagged suite). The suite automatically skips C-SRV-8 because Go lacks the `per_request` capability.

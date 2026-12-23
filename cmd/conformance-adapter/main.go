@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"sync"
 	"time"
@@ -15,14 +16,14 @@ import (
 func main() {
 	out := json.NewEncoder(os.Stdout)
 	hello := map[string]any{
-		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.2",
+		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.3",
 		"capabilities": []string{"storage", "sync_storage", "gzip", "exceptions", "instances", "await_flush"},
 		"skips": map[string]string{
 			"C-PLAT-1":  "Headless Go has no device metadata APIs.",
 			"C-PLAT-5":  "Go applications have no guaranteed package version.",
 			"C-PLAT-8":  "Headless Go has no background notifications.",
 			"C-PLAT-9":  "Go has no browser page lifecycle.",
-			"C-PLAT-11": "The core supports manual error capture only.",
+			"C-PLAT-11": "Go has no global uncaught-error hook; the deferred Recover helper is covered by the SDK's own tests.",
 			"C-PLAT-12": "Go has no console hook.",
 			"C-PLAT-13": "Go has no browser location or engine editor.",
 		},
@@ -30,6 +31,8 @@ func main() {
 	if err := out.Encode(map[string]any{"hello": hello}); err != nil {
 		return
 	}
+	var now time.Duration
+	internal.Clock = func() time.Duration { return now }
 	in := json.NewDecoder(os.Stdin)
 	var mu sync.Mutex
 	send := func(line map[string]any) error {
@@ -43,7 +46,7 @@ func main() {
 		if in.Decode(&c) != nil {
 			return
 		}
-		value, err := c.execute()
+		value, err := c.execute(&now)
 		reply := map[string]any{"id": c.ID, "ok": err == nil}
 		if err != nil {
 			reply["error"] = err.Error()
@@ -57,26 +60,31 @@ func main() {
 }
 
 type command struct {
+	Name, Path, Route        string
+	Unhandled                bool
+	AdvanceMS                float64 `json:"advance_ms"`
 	Endpoint                 any
 	ID                       int
 	Cmd, Key, Event, Message string
 	UserID                   string `json:"user_id"`
 	Props, Context           map[string]any
 	Options                  struct {
-		Endpoint             string
-		FlushAt              *int   `json:"flush_at"`
-		Interval             *int   `json:"flush_interval_ms"`
-		Limit                *int   `json:"max_queued_events"`
-		OptOut               bool   `json:"opt_out_by_default"`
-		AppVersion           string `json:"app_version"`
-		Environment, Release string
-		TTL                  any
+		Performance           map[string]bool
+		PerformanceSampleRate json.RawMessage `json:"performance_sample_rate"`
+		Endpoint              string
+		FlushAt               *int   `json:"flush_at"`
+		Interval              *int   `json:"flush_interval_ms"`
+		Limit                 *int   `json:"max_queued_events"`
+		OptOut                bool   `json:"opt_out_by_default"`
+		AppVersion            string `json:"app_version"`
+		Environment, Release  string
+		TTL                   any
 	}
 	TTL    any
 	TimeMS int64 `json:"time_ms"`
 }
 
-func (c command) execute() (any, error) {
+func (c command) execute(now *time.Duration) (any, error) {
 	o := c.Options
 	switch c.Cmd {
 	case "endpoint":
@@ -104,7 +112,30 @@ func (c command) execute() (any, error) {
 		if o.Limit != nil {
 			opts = append(opts, duckpanel.WithMaxQueuedEvents(*o.Limit))
 		}
+		if o.Performance != nil {
+			opts = append(opts, duckpanel.WithPerformance(o.Performance))
+		}
+		if o.PerformanceSampleRate != nil {
+			rate := math.NaN()
+			// JSON null leaves a float unchanged. Other invalid values also use NaN.
+			if err := json.Unmarshal(o.PerformanceSampleRate, &rate); err != nil {
+				rate = math.NaN()
+			}
+			opts = append(opts, duckpanel.WithPerformanceSampleRate(rate))
+		}
 		duckpanel.Init(c.Key, opts...)
+	case "clock":
+		*now += time.Duration(c.AdvanceMS * float64(time.Millisecond))
+	case "time":
+		duckpanel.Time(c.Name)
+	case "time_end":
+		duckpanel.TimeEnd(c.Name, c.Props)
+	case "screen":
+		duckpanel.Screen(c.Name)
+	case "route":
+		duckpanel.Screen(duckpanel.RouteName(c.Path))
+	case "route_name":
+		return duckpanel.RouteName(c.Route), nil
 	case "track":
 		duckpanel.Track(c.Event, c.Props, duckpanel.WithTTL(o.TTL))
 	case "identify":
@@ -132,7 +163,17 @@ func (c command) execute() (any, error) {
 	case "has_opted_out":
 		return duckpanel.HasOptedOut(), nil
 	case "capture_error":
-		duckpanel.CaptureError(errors.New(c.Message), c.Context)
+		if c.Unhandled {
+			func() {
+				defer func() { _ = recover() }()
+				func() {
+					defer duckpanel.Recover()
+					panic(errors.New(c.Message))
+				}()
+			}()
+		} else {
+			duckpanel.CaptureError(errors.New(c.Message), c.Context)
+		}
 	case "flush", "background":
 		return nil, duckpanel.Flush(context.Background())
 	case "close":

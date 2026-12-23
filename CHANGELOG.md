@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The device client adds `Time` and `TimeEnd` for timings, `Screen` for `$screen_name` on error reports, `RouteName` for paths and `Recover` for panics.
+- The device client accepts `WithPerformance` and `WithPerformanceSampleRate`.
 - The server client supports contract 1.3 timings with `Time` and `End`.
 - Both clients warn and refuse reserved performance event names in `Track`.
 - Error reports now set `$mechanism` to `exception`. Frames omit `column` instead of sending 0.
