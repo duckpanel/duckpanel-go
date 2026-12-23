@@ -16,14 +16,18 @@ import (
 func main() {
 	out := json.NewEncoder(os.Stdout)
 	hello := map[string]any{
-		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.2",
+		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.3",
 		"capabilities": []string{"server", "context", "exceptions", "gzip", "instances", "await_flush"},
 		"skips":        map[string]string{},
 	}
 	if err := out.Encode(map[string]any{"hello": hello}); err != nil {
 		return
 	}
-	a := adapter{handles: make(map[string]*duckpanel.ServerContext)}
+	a := adapter{
+		handles: make(map[string]*duckpanel.ServerContext),
+		timers:  make(map[string]*duckpanel.Timer),
+	}
+	internal.Clock = func() time.Duration { return a.now }
 	in := json.NewDecoder(os.Stdin)
 	var mu sync.Mutex
 	send := func(line map[string]any) error {
@@ -54,6 +58,8 @@ type command struct {
 	Endpoint                 any
 	ID                       int
 	Cmd, Key, Event, Message string
+	Name, Timer              string
+	AdvanceMS                float64         `json:"advance_ms"`
 	DistinctID               json.RawMessage `json:"distinct_id"`
 	Props                    map[string]any
 	Context                  any
@@ -73,6 +79,8 @@ type command struct {
 }
 
 type adapter struct {
+	now     time.Duration
+	timers  map[string]*duckpanel.Timer
 	client  *duckpanel.ServerClient
 	handles map[string]*duckpanel.ServerContext
 }
@@ -123,7 +131,7 @@ func (a *adapter) execute(c command) (any, error) {
 		if a.client == nil {
 			return nil, nil
 		}
-	case "track", "set", "set_once", "add", "context", "capture_error", "flush", "shutdown":
+	case "track", "set", "set_once", "add", "context", "capture_error", "flush", "shutdown", "clock", "time", "time_end":
 	default:
 		return nil, errors.New("unsupported command: " + c.Cmd)
 	}
@@ -132,6 +140,16 @@ func (a *adapter) execute(c command) (any, error) {
 		return nil, nil
 	}
 	switch c.Cmd {
+	case "clock":
+		a.now += time.Duration(c.AdvanceMS * float64(time.Millisecond))
+		return nil, nil
+	case "time_end":
+		timer, ok := a.timers[c.Timer]
+		if !ok {
+			return nil, errors.New("unknown timer")
+		}
+		timer.End(c.Props)
+		return nil, nil
 	case "shutdown", "close":
 		// The protocol acknowledges completion even when the SDK warns about undelivered events.
 		_ = a.client.Shutdown(context.Background())
@@ -178,6 +196,14 @@ func (a *adapter) execute(c command) (any, error) {
 		h = h.WithDistinctID(id)
 	}
 	switch c.Cmd {
+	case "time":
+		key := internal.UUID()
+		if h != nil {
+			a.timers[key] = h.Time(c.Name)
+		} else {
+			a.timers[key] = a.client.Time(id, c.Name)
+		}
+		return key, nil
 	case "track":
 		opts := []duckpanel.TrackOption{duckpanel.WithTTL(o.TTL)}
 		if o.Time != nil {

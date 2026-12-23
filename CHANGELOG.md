@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The server client supports contract 1.3 timings with `Time` and `End`.
+- Both clients warn and refuse reserved performance event names in `Track`.
+- Error reports now set `$mechanism` to `exception`. Frames omit `column` instead of sending 0.
+
 ## 0.1.0 (2026-12-21)
 
 This first release implements duckpanel contract 1.2.

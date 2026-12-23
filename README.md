@@ -98,6 +98,8 @@ if err != nil {
 }
 ```
 
+Error reports from both clients set `$mechanism` to `exception` and include a line number in each frame but omit the column because Go provides none.
+
 ## Server
 
 Install the module as in [Quick start](#quick-start). Share one
@@ -133,10 +135,13 @@ and the SDK drops the call. Only `CaptureError` allows an omitted ID.
 | Client call | Effect |
 | --- | --- |
 | `Track(id, name, props, opts...)` | Queue an event using the server clock. For imports, pass `duckpanel.WithTime(ms)` with Unix milliseconds. |
+| `Time(id, name)` | Start a timer and return its handle. |
 | `SetUserProperties(id, props)` | Set or replace user properties (`$set`). |
 | `SetOnce(id, props)` | Set only properties that are still unset (`$set_once`). |
 | `Increment(id, name, by...)` | Add to a numeric property (`$add`), defaulting to 1. |
 | `CaptureError(err, opts...)` | Report `$error` with optional `duckpanel.ServerErrorOptions{DistinctID: id, Context: props}`. |
+
+On both clients, `Track` warns and refuses the SDK's own event names (`$error`, `$timing`, `$app_start`, `$screen_load`, `$web_vitals`, `$hang`, `$frame_stats`, `$network_stats`).
 
 Properties are `map[string]any`. Later values win in this order —
 `WithDefaultProps`, automatic properties, request properties, then caller
@@ -146,6 +151,26 @@ properties. Automatic properties include `$platform` (`server`), `$runtime`
 Only the server uses `WithDefaultProps`, `WithShutdownTimeout` and `WithTime`.
 The device client accepts them through the shared `Option` and `TrackOption`
 types and ignores them.
+
+### Timings
+
+```go
+timer := client.Time(userID, "import")
+n := importRows()
+timer.End(map[string]any{"rows": n})
+```
+
+On a context handle, `events.Time("import")` uses the bound ID. Use
+`events.WithDistinctID(id).Time("import")` for another ID. If the SDK
+refuses the call, `Time` returns nil and `End` on nil does nothing.
+
+`End` measures elapsed time on a monotonic clock and rounds to the nearest
+whole millisecond. The SDK warns and drops timings over 24 hours. A second
+`End` warns and sends nothing.
+
+The `$timing` event includes automatic properties and the properties passed
+to `End`, never `WithDefaultProps` or context properties. A caller key
+starting with `$` drops the entire event.
 
 ### Error capture
 
@@ -186,9 +211,9 @@ returns, or call it after `http.Server.Shutdown` finishes draining handlers.
 Never shut down the shared client per request. The SDK installs no signal
 hooks because `signal.Notify` would change the default SIGTERM behaviour.
 
-## Contract 1.2 conformance
+## Conformance
 
-The SDK meets duckpanel contract 1.2.
+The server client meets duckpanel contract 1.3. The device client meets contract 1.2 for now.
 
 - [Device](docs/conformance/contract-1.2.txt) — 50 PASS / 0 FAIL / 5 SKIP
-- [Server](docs/conformance/contract-1.2-server.txt) — 41 PASS / 0 FAIL / 1 SKIP. The suite automatically skips C-SRV-8 because Go lacks the `per_request` capability.
+- [Server](docs/conformance/contract-1.3-server.txt) — 46 PASS / 0 FAIL / 1 SKIP (contract v1.3.0, untagged suite). The suite automatically skips C-SRV-8 because Go lacks the `per_request` capability.
