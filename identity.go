@@ -44,15 +44,19 @@ func (w *worker) distinctID() string {
 	return w.Anonymous
 }
 
+func (w *worker) sessionAt(now time.Time) string {
+	if now.Sub(w.lastTrack) > 30*time.Minute {
+		return internal.UUID()
+	}
+	return w.session
+}
+
 func (w *worker) track(name string, props map[string]any, ttl any) {
 	if w.out() {
 		return
 	}
 	now := w.now()
-	session := w.session
-	if now.Sub(w.lastTrack) > 30*time.Minute {
-		session = internal.UUID()
-	}
+	session := w.sessionAt(now)
 	super := make(map[string]any, len(w.Super))
 	for k, v := range w.Super {
 		super[k] = v
@@ -140,6 +144,7 @@ func (c *Client) consent(out bool) {
 		w.OptedOut = &out
 		if out {
 			w.Queue = internal.Queue{}
+			clear(w.timers)
 		}
 		w.generation++
 		w.trail = nil

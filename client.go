@@ -27,6 +27,7 @@ type worker struct {
 	session   string
 	lastTrack time.Time
 	auto      map[string]any
+	timers    map[string]time.Duration
 	trail     []crumb
 	config
 	defaultTTL   internal.TTL
@@ -83,6 +84,7 @@ func New(key string, opts ...Option) *Client {
 	w.saveState = w.State.Save
 	w.session = internal.UUID()
 	w.auto = automatic(cfg.appVersion)
+	w.timers = make(map[string]time.Duration)
 	if w.out() {
 		w.Queue = internal.Queue{}
 	}
