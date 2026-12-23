@@ -119,13 +119,12 @@ func panicSliceIndex() {
 	_ = values[0]
 }
 
-func panicNilMap() {
-	var values map[string]int
+func panicNilMap(values map[string]int) {
 	values["key"] = 1
 }
 
 func TestRecoverRuntime(t *testing.T) {
-	for name, f := range map[string]func(){"panicSliceIndex": panicSliceIndex, "panicNilMap": panicNilMap} {
+	for name, f := range map[string]func(){"panicSliceIndex": panicSliceIndex, "panicNilMap": func() { panicNilMap(nil) }} {
 		t.Run(name, func(t *testing.T) {
 			var p map[string]any
 			c := New("k&?", offlineEndpoint(t), newFakeClock().option(), WithStorageDirectory(t.TempDir()), WithBeforeSend(func(m map[string]any) map[string]any { p = m; return nil }))
