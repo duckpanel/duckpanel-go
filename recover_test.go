@@ -50,7 +50,7 @@ func panicString(line *int) {
 
 func TestRecoverString(t *testing.T) {
 	var p map[string]any
-	c := Init("k&?", newFakeClock().option(), WithStorageDirectory(t.TempDir()), WithBeforeSend(func(m map[string]any) map[string]any { p = m; return nil }))
+	c := Init("k&?", offlineEndpoint(t), newFakeClock().option(), WithStorageDirectory(t.TempDir()), WithBeforeSend(func(m map[string]any) map[string]any { p = m; return nil }))
 	defer singleton.Store(nil)
 	defer finish(t, c)
 	var line int
@@ -83,7 +83,7 @@ func TestRecoverBeforeInit(t *testing.T) {
 
 func TestRecoverSkipped(t *testing.T) {
 	calls := 0
-	c := New("k&?", newFakeClock().option(), WithStorageDirectory(t.TempDir()), WithBeforeSend(func(map[string]any) map[string]any { calls++; panic("hook") }))
+	c := New("k&?", offlineEndpoint(t), newFakeClock().option(), WithStorageDirectory(t.TempDir()), WithBeforeSend(func(map[string]any) map[string]any { calls++; panic("hook") }))
 	done := make(chan any, 1)
 	go func() {
 		defer func() { done <- recover() }()
