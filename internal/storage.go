@@ -14,7 +14,8 @@ import (
 
 type State struct {
 	Queue
-	JournalSeq uint64 `json:"journal_seq"`
+	Sample     *float64 `json:"sample,omitempty"`
+	JournalSeq uint64   `json:"journal_seq"`
 	Anonymous  string
 	User       string
 	Super      map[string]json.RawMessage

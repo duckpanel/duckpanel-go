@@ -7,6 +7,8 @@ import (
 )
 
 type config struct {
+	performance                      map[string]bool
+	performanceSampleRate            float64
 	server                           bool
 	shutdown                         time.Duration
 	defaults                         map[string]any
@@ -81,4 +83,14 @@ func WithAppVersion(value string) Option { return option(func(c *config) { c.app
 
 func WithOptOutByDefault(value bool) Option {
 	return option(func(c *config) { c.outByDefault = value })
+}
+
+// WithPerformance sets performance switches. Unspecified kinds default to enabled.
+func WithPerformance(kinds map[string]bool) Option {
+	return option(func(c *config) { c.performance = kinds })
+}
+
+// WithPerformanceSampleRate sets the performance sample rate, which defaults to 1.
+func WithPerformanceSampleRate(rate float64) Option {
+	return option(func(c *config) { c.performanceSampleRate = rate })
 }

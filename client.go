@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -82,6 +85,10 @@ func New(key string, opts ...Option) *Client {
 			cfg.warn("duckpanel: cannot read journal")
 		}
 	}
+	if w.Sample == nil || *w.Sample < 0 || *w.Sample >= 1 {
+		sample := rand.Float64()
+		w.Sample = &sample
+	}
 	w.saveState = w.State.Save
 	w.session = internal.UUID()
 	w.auto = automatic(cfg.appVersion)
@@ -102,7 +109,7 @@ func New(key string, opts ...Option) *Client {
 }
 
 func newWorker(key string, opts []Option) *worker {
-	cfg := config{shutdown: 5 * time.Second, now: time.Now, at: 50, limit: 10000, interval: 10 * time.Second, timeout: 30 * time.Second, warn: internal.DefaultLogger}
+	cfg := config{performanceSampleRate: 1, shutdown: 5 * time.Second, now: time.Now, at: 50, limit: 10000, interval: 10 * time.Second, timeout: 30 * time.Second, warn: internal.DefaultLogger}
 	cfg.after = func(d time.Duration) (<-chan time.Time, func() bool) {
 		t := time.NewTimer(d)
 		return t.C, t.Stop
@@ -119,6 +126,23 @@ func newWorker(key string, opts []Option) *worker {
 	cfg.at = clamp(cfg.at, 1, 500, "flush_at", cfg.warn)
 	cfg.limit = clamp(cfg.limit, 100, 100000, "max_queued_events", cfg.warn)
 	cfg.interval = clamp(cfg.interval, time.Second, 10*time.Minute, "flush_interval", cfg.warn)
+	performance := map[string]bool{"app_start": true, "screen_load": true, "web_vitals": true, "hangs": true, "frames": true, "network": true}
+	for kind := range cfg.performance {
+		if !performance[kind] {
+			cfg.warn("duckpanel: invalid performance, using defaults")
+			cfg.performance = nil
+			break
+		}
+	}
+	maps.Copy(performance, cfg.performance)
+	cfg.performance = performance
+	if math.IsNaN(cfg.performanceSampleRate) {
+		cfg.warn("duckpanel: invalid performance_sample_rate, using 1")
+		cfg.performanceSampleRate = 1
+	} else if cfg.performanceSampleRate < 0 || cfg.performanceSampleRate > 1 {
+		cfg.warn("duckpanel: performance_sample_rate clamped to 0–1")
+		cfg.performanceSampleRate = max(0, min(1, cfg.performanceSampleRate))
+	}
 	if cfg.timeout <= 0 {
 		cfg.warn("duckpanel: invalid request timeout, using 30 seconds")
 		cfg.timeout = 30 * time.Second
