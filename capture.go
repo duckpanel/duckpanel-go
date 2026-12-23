@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/http"
 	"reflect"
 	"runtime"
 	"strings"
@@ -26,6 +27,28 @@ func CaptureError(err error, fields map[string]any) { singleton.Load().capture(e
 // CaptureError saves a handled error with the stack at the capture site.
 func (c *Client) CaptureError(err error, fields map[string]any) { c.capture(err, fields) }
 
+// Recover reports a panic through the default client and re-panics.
+// Call it directly with defer Recover().
+func Recover() { singleton.Load().repanic(recover()) }
+
+// Recover reports a panic and re-panics with the original value.
+// Call it directly with defer c.Recover().
+func (c *Client) Recover() { c.repanic(recover()) }
+
+func (c *Client) repanic(r any) {
+	if r == nil {
+		return
+	}
+	defer panic(r)
+	if r != http.ErrAbortHandler {
+		c.capture(panicReport{r}, nil)
+	}
+}
+
+type panicReport struct{ value any }
+
+func (p panicReport) Error() string { return fmt.Sprint(p.value) }
+
 type frame struct {
 	Function string `json:"function"`
 	File     string `json:"file"`
@@ -33,7 +56,7 @@ type frame struct {
 	App      bool   `json:"in_app"`
 }
 
-func stack() []frame {
+func stack(fatal bool) []frame {
 	const maxFrames = 100
 	// Leave room for SDK wrappers without spending the report's frame budget.
 	var pcs [maxFrames + 8]uintptr
@@ -44,7 +67,11 @@ func stack() []frame {
 	for more := n > 0; more && len(out) < maxFrames; {
 		var f runtime.Frame
 		f, more = iter.Next()
-		if len(out) == 0 && strings.HasPrefix(f.Function, prefix) {
+		if fatal && f.Function == "runtime.gopanic" {
+			out = out[:0]
+			continue
+		}
+		if !fatal && len(out) == 0 && strings.HasPrefix(f.Function, prefix) {
 			continue
 		}
 		app := !strings.HasPrefix(f.File, runtime.GOROOT()+"/")
@@ -112,11 +139,20 @@ func (c *Client) report(err error, fields map[string]any, cfg config, generation
 		cfg.warn("duckpanel: nil error ignored")
 		return
 	}
-	frames := stack()
+	pr, fatal := err.(panicReport)
+	original, isError := pr.value.(error)
+	if isError {
+		err = original
+	}
+	kind := strings.TrimPrefix(fmt.Sprintf("%T", err), "*")
+	if fatal && !isError {
+		kind = fmt.Sprintf("%T", pr.value)
+	}
+	frames := stack(fatal)
 	p := map[string]any{
 		"$mechanism":     "exception",
-		"$error_type":    cut(strings.TrimPrefix(fmt.Sprintf("%T", err), "*"), 1024),
-		"$error_message": cut(err.Error(), 8192), "$handled": true, "$fatal": false,
+		"$error_type":    cut(kind, 1024),
+		"$error_message": cut(err.Error(), 8192), "$handled": !fatal, "$fatal": fatal,
 		"$environment": cut(reportEnvironment(cfg.environment), 1024), "$repeats": 0,
 	}
 	if screen != "" {
