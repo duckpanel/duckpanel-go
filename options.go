@@ -13,6 +13,7 @@ type config struct {
 	eventTime                        *int64
 	beforeSend                       func(map[string]any) map[string]any
 	now                              func() time.Time
+	after                            func(time.Duration) (<-chan time.Time, func() bool)
 	outByDefault                     bool
 	environment, release, appVersion string
 	endpoint, dir                    string

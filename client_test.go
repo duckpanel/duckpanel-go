@@ -223,13 +223,28 @@ func TestCorrupt(t *testing.T) {
 func TestLimitsAndInterval(t *testing.T) {
 	ep, ch := server(t, nil)
 	var warnings []string
-	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithLogger(func(s string) { warnings = append(warnings, s) }), WithFlushAt(501), WithMaxQueuedEvents(0), WithFlushInterval(0), WithRequestTimeout(-1))
-	start := time.Now()
+	clk := newFakeClock()
+	c := New("k&?", clk.option(), ep, WithStorageDirectory(t.TempDir()), WithLogger(func(s string) { warnings = append(warnings, s) }), WithFlushAt(501), WithMaxQueuedEvents(0), WithFlushInterval(0), WithRequestTimeout(-1))
+
 	for i := range 101 {
 		c.Track(fmt.Sprint(i), nil)
 	}
+	checkPending := func() {
+		t.Helper()
+		if err := c.call(context.Background(), func(w *worker) {
+			if len(w.Outbox) != 0 || len(w.Events) != 100 || len(ch) != 0 {
+				t.Errorf("outbox=%d events=%d requests=%d", len(w.Outbox), len(w.Events), len(ch))
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkPending()
+	clk.Advance(999 * time.Millisecond)
+	checkPending()
+	clk.Advance(time.Millisecond)
 	b := next(t, ch, 2*time.Second)
-	if b.at.Sub(start) < 900*time.Millisecond || len(b.Events) != 100 || b.Events[0].Event != "1" || b.SDK.Dropped != 1 || len(warnings) != 4 {
+	if len(b.Events) != 100 || b.Events[0].Event != "1" || b.SDK.Dropped != 1 || len(warnings) != 4 {
 		t.Fatal(warnings, len(b.Events), b.SDK)
 	}
 	if err := c.Flush(context.Background()); err != nil {
@@ -316,13 +331,51 @@ func TestNetworkAndServerBackoff(t *testing.T) {
 		}
 		return 204
 	})
-	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithFlushAt(1))
+	clk := newFakeClock()
+	c := New("k&?", clk.option(), ep, WithStorageDirectory(t.TempDir()), WithFlushAt(1))
 	c.Track("offline", nil)
 	a := next(t, ch, time.Second)
+	// Advance inside the worker so the clock cannot move between reading
+	// the remaining delay and registering the wake timer.
+	advanceRetry := func(attempt int, low, high time.Duration) {
+		t.Helper()
+		ready := false
+		for !ready {
+			if err := c.call(context.Background(), func(w *worker) {
+				if len(w.Outbox) != 1 || w.Outbox[0].Attempts > attempt {
+					t.Errorf("unexpected outbox: %+v", w.Outbox)
+					ready = true
+					return
+				}
+				p := w.Outbox[0]
+				if p.Attempts != attempt {
+					return
+				}
+				ready = true
+				delay := p.Due.Sub(clk.Now())
+				if delay < low || delay > high {
+					t.Errorf("attempt %d delay %v outside [%v, %v]", attempt, delay, low, high)
+				}
+				clk.Advance(delay - time.Millisecond)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := c.call(context.Background(), func(w *worker) {
+			if len(ch) != 0 {
+				t.Error("early retry")
+			}
+			clk.Advance(time.Millisecond)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	advanceRetry(1, 800*time.Millisecond, 1200*time.Millisecond)
 	b := next(t, ch, 2*time.Second)
+	advanceRetry(2, 1600*time.Millisecond, 2400*time.Millisecond)
 	d := next(t, ch, 3*time.Second)
-	if !bytes.Equal(a.raw, b.raw) || !bytes.Equal(b.raw, d.raw) || b.at.Sub(a.at) < 790*time.Millisecond || d.at.Sub(b.at) < 1590*time.Millisecond {
-		t.Fatal("retry bytes or backoff changed")
+	if !bytes.Equal(a.raw, b.raw) || !bytes.Equal(b.raw, d.raw) {
+		t.Fatal("retry bytes changed")
 	}
 	finish(t, c)
 }

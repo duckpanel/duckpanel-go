@@ -81,14 +81,14 @@ func (q *Queue) Build(threshold int, all bool, sdk SDK) error {
 	return nil
 }
 
-func (q *Queue) Complete(sent *Pending, retry bool) {
+func (q *Queue) Complete(sent *Pending, retry bool, now time.Time) {
 	for i, p := range q.Outbox {
 		if p != sent {
 			continue
 		}
 		if retry {
 			seconds := min(300, 1<<min(9, p.Attempts))
-			p.Due = time.Now().Add(time.Duration(float64(seconds) * (.8 + .4*rand.Float64()) * float64(time.Second)))
+			p.Due = now.Add(time.Duration(float64(seconds) * (.8 + .4*rand.Float64()) * float64(time.Second)))
 			p.Attempts++
 		} else {
 			q.Outbox = slices.Delete(q.Outbox, i, i+1)

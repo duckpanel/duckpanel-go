@@ -15,7 +15,8 @@ import (
 
 func TestSnapshotBurst(t *testing.T) {
 	dir := t.TempDir()
-	c := New("journal", WithStorageDirectory(dir), offlineEndpoint(t), WithFlushAt(500))
+	clk := newFakeClock()
+	c := New("journal", clk.option(), WithStorageDirectory(dir), offlineEndpoint(t), WithFlushAt(500))
 	defer func() { c.stop(); <-c.done }()
 	writes, lines := 0, 0
 	ctx := context.Background()

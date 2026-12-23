@@ -13,20 +13,17 @@ func TestCaptureSavedBeforeReturn(t *testing.T) {
 	wait := make(chan struct{})
 	ep, ch := server(t, func(int) int { <-wait; return 204 })
 	dir := t.TempDir()
-	c := New("k&?", ep, WithStorageDirectory(dir), WithFlushAt(2), WithTTL(map[string]any{"days": 9}), WithEnvironment("development"), WithRelease("1+2"))
+	clk := newFakeClock()
+	c := New("k&?", clk.option(), ep, WithStorageDirectory(dir), WithFlushAt(2), WithTTL(map[string]any{"days": 9}), WithEnvironment("development"), WithRelease("1+2"))
 	defer finish(t, c)
 	defer close(wait)
 	c.Track("open", map[string]any{"n": 1})
 	c.Identify("u")
 	next(t, ch, time.Second)
 	done := make(chan struct{})
-	start := time.Now().UnixMilli()
+
 	go func() { c.CaptureError(errors.New("bad"), map[string]any{"x": strings.Repeat("a", 9000)}); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("blocked on network")
-	}
+	<-done
 	s, err := internal.Load(internal.StatePath(dir, "k&?"))
 	if err != nil || len(s.Events) != 1 {
 		t.Fatal(err, len(s.Events))
@@ -36,7 +33,7 @@ func TestCaptureSavedBeforeReturn(t *testing.T) {
 		t.Fatalf("$error ttl_days = %d, want 9", e.TTLDays)
 	}
 	p := properties(t, e)
-	if e.Event != "$error" || e.Time < start || e.Time > time.Now().UnixMilli() || e.DistinctID != "u" || p["$error_type"].(string) == "" || p["$error_message"] != "bad" || p["$handled"] != true || p["$fatal"] != false || p["$environment"] != "development" || p["$release"] != "1+2" || p["$platform"] == nil || len(p["$session_id"].(string)) != 36 || p["$repeats"] != float64(0) || p["$context"] == nil {
+	if e.Event != "$error" || e.Time != clk.Now().UnixMilli() || e.DistinctID != "u" || p["$error_type"].(string) == "" || p["$error_message"] != "bad" || p["$handled"] != true || p["$fatal"] != false || p["$environment"] != "development" || p["$release"] != "1+2" || p["$platform"] == nil || len(p["$session_id"].(string)) != 36 || p["$repeats"] != float64(0) || p["$context"] == nil {
 		t.Fatal("report shape")
 	}
 	if got := p["$mechanism"]; got != "exception" {

@@ -29,14 +29,15 @@ type worker struct {
 	auto      map[string]any
 	trail     []crumb
 	config
-	defaultTTL internal.TTL
-	path, url  string
-	http       *http.Client
-	closing    bool
-	waiters    []chan error
-	saveErr    error
-	snapshot   *time.Timer
-	saveState  func(string) error
+	defaultTTL   internal.TTL
+	path, url    string
+	http         *http.Client
+	closing      bool
+	waiters      []chan error
+	saveErr      error
+	snapshot     <-chan time.Time
+	stopSnapshot func() bool
+	saveState    func(string) error
 }
 
 var singleton atomic.Pointer[Client]
@@ -99,6 +100,10 @@ func New(key string, opts ...Option) *Client {
 
 func newWorker(key string, opts []Option) *worker {
 	cfg := config{shutdown: 5 * time.Second, now: time.Now, at: 50, limit: 10000, interval: 10 * time.Second, timeout: 30 * time.Second, warn: internal.DefaultLogger}
+	cfg.after = func(d time.Duration) (<-chan time.Time, func() bool) {
+		t := time.NewTimer(d)
+		return t.C, t.Stop
+	}
 	for _, o := range opts {
 		if o != nil {
 			o.apply(&cfg)
@@ -136,7 +141,8 @@ func (w *worker) save() {
 		return
 	}
 	if w.snapshot != nil {
-		w.snapshot.Stop()
+		w.stopSnapshot()
+		w.stopSnapshot = nil
 		w.snapshot = nil
 	}
 	w.storageResult(w.saveState(w.path))
@@ -170,18 +176,23 @@ func (c *Client) run(ctx context.Context, w *worker) {
 		}()
 	}
 	defer c.stop()
-	ticks := time.NewTicker(w.interval)
-	defer ticks.Stop()
+	tick, stopTick := w.after(w.interval)
+	defer func() {
+		stopTick()
+		if w.stopSnapshot != nil {
+			w.stopSnapshot()
+		}
+	}()
 	results := make(chan bool, 1)
 	var active *internal.Pending
 	for {
-		var timer *time.Timer
+		var stopWake func() bool
 		var wake <-chan time.Time
 		if active == nil {
 			var earliest time.Time
 			if !w.out() && w.url != "" {
 				for _, p := range w.Outbox {
-					if !p.Due.After(time.Now()) {
+					if !p.Due.After(w.now()) {
 						active = p
 						go func(body []byte) { results <- internal.Retry(ctx, w.http, w.url, body) }(p.Body)
 						break
@@ -200,35 +211,34 @@ func (c *Client) run(ctx context.Context, w *worker) {
 					return
 				}
 				if !earliest.IsZero() {
-					timer = time.NewTimer(time.Until(earliest))
-					wake = timer.C
+					wake, stopWake = w.after(earliest.Sub(w.now()))
 				}
 			}
 		}
-		var snapshot <-chan time.Time
-		if w.snapshot != nil {
-			snapshot = w.snapshot.C
-		}
 		select {
-		case <-snapshot:
+		case <-w.snapshot:
 			w.save()
 		case <-ctx.Done():
+			if stopWake != nil {
+				stopWake()
+			}
 			return
 		case f := <-c.commands:
 			f(w)
 		case retry := <-results:
-			w.Complete(active, retry)
+			w.Complete(active, retry, w.now())
 			active = nil
 			w.save()
-		case <-ticks.C:
+		case <-tick:
+			tick, stopTick = w.after(w.interval)
 			if len(w.Events) > 0 {
 				w.build(true)
 				w.save()
 			}
 		case <-wake:
 		}
-		if timer != nil {
-			timer.Stop()
+		if stopWake != nil {
+			stopWake()
 		}
 	}
 }
@@ -285,7 +295,7 @@ func (w *worker) enqueue(e internal.Event) {
 		w.build(false)
 		w.save()
 	} else if w.path != "" && w.snapshot == nil {
-		w.snapshot = time.NewTimer(100 * time.Millisecond)
+		w.snapshot, w.stopSnapshot = w.after(100 * time.Millisecond)
 	}
 }
 
