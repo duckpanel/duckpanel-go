@@ -30,6 +30,10 @@ func (w *worker) remember(e internal.Event, props map[string]any) {
 		}
 	}
 	c.fit()
+	w.appendCrumb(c)
+}
+
+func (w *worker) appendCrumb(c crumb) {
 	if len(w.trail) == 100 {
 		copy(w.trail, w.trail[1:])
 		w.trail = w.trail[:99]

@@ -87,20 +87,22 @@ func (c *Client) capture(err error, fields map[string]any) {
 	var cfg config
 	var generation uint64
 	var trail []crumb
+	var screen string
 	if c.call(context.Background(), func(w *worker) {
 		if w.out() {
 			return
 		}
 		cfg = w.config
+		screen = w.screen
 		generation = w.generation
 		trail = append([]crumb{}, w.trail...)
 	}) != nil || cfg.warn == nil {
 		return
 	}
-	c.report(err, fields, cfg, generation, trail, "", nil)
+	c.report(err, fields, cfg, generation, trail, screen, "", nil)
 }
 
-func (c *Client) report(err error, fields map[string]any, cfg config, generation uint64, trail []crumb, id string, props map[string]any) {
+func (c *Client) report(err error, fields map[string]any, cfg config, generation uint64, trail []crumb, screen, id string, props map[string]any) {
 	defer func() {
 		if recover() != nil {
 			cfg.warn("duckpanel: error capture failed, report ignored")
@@ -116,6 +118,9 @@ func (c *Client) report(err error, fields map[string]any, cfg config, generation
 		"$error_type":    cut(strings.TrimPrefix(fmt.Sprintf("%T", err), "*"), 1024),
 		"$error_message": cut(err.Error(), 8192), "$handled": true, "$fatal": false,
 		"$environment": cut(reportEnvironment(cfg.environment), 1024), "$repeats": 0,
+	}
+	if screen != "" {
+		p["$screen_name"] = screen
 	}
 	if cfg.release != "" {
 		p["$release"] = cut(cfg.release, 1024)

@@ -29,6 +29,7 @@ type worker struct {
 	auto      map[string]any
 	timers    map[string]time.Duration
 	trail     []crumb
+	screen    string
 	config
 	defaultTTL   internal.TTL
 	path, url    string

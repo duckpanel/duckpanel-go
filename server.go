@@ -177,7 +177,7 @@ func (h ServerContext) CaptureError(err error, opts ...ServerErrorOptions) {
 		h.id = "$server"
 	}
 	if id := h.identity(); id != "" {
-		h.client.client.report(err, o.Context, h.client.cfg, 0, []crumb{}, id, h.props)
+		h.client.client.report(err, o.Context, h.client.cfg, 0, []crumb{}, "", id, h.props)
 	}
 }
 
