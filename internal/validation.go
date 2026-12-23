@@ -17,6 +17,7 @@ func (l Logger) warn(message string) {
 	l("duckpanel: " + message)
 }
 
+// ValidateTrack refuses the SDK's reserved event names and invalid names, then validates the properties.
 func ValidateTrack(name string, warn Logger, layers ...map[string]any) json.RawMessage {
 	switch name {
 	case "$error", "$timing", "$app_start", "$screen_load", "$web_vitals", "$hang", "$frame_stats", "$network_stats":
