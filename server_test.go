@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/duckpanel/duckpanel-go/internal"
 )
 
 func TestServerRequests(t *testing.T) {
@@ -161,5 +164,109 @@ func TestServerTrackReservedNames(t *testing.T) {
 	events := next(t, ch, time.Second).Events
 	if len(events) != 1 || events[0].Event != "valid" {
 		t.Fatalf("expected only valid, got %v", events)
+	}
+}
+
+func TestServerTimer(t *testing.T) {
+	old := internal.Clock
+	t.Cleanup(func() { internal.Clock = old })
+	now := time.Second
+	internal.Clock = func() time.Duration { return now }
+	ep, ch := server(t, nil)
+	warnings := 0
+	var last string
+	c := NewServerClient("k&?", ep, WithDefaultProps(map[string]any{"base": true}), WithLogger(func(s string) { warnings++; last = s }))
+	timer := c.Time("u-9", "job")
+	now += 40 * time.Millisecond
+	timer.End(map[string]any{"ok": true})
+	timer.End(nil)
+	if warnings != 1 || last != "duckpanel: timer already ended" {
+		t.Fatal(warnings, last)
+	}
+	h := c.Context("bound", map[string]any{"ctx": 1})
+	bound := h.Time("job")
+	now += 24 * time.Hour
+	bound.End(nil)
+	other := h.WithDistinctID("other").Time(strings.Repeat("é", 255))
+	now += 1400 * time.Microsecond
+	other.End(nil)
+	if warnings != 1 {
+		t.Fatal(last)
+	}
+	late := c.Time("u", "late")
+	now += 24*time.Hour + time.Millisecond
+	late.End(nil)
+	if warnings != 2 {
+		t.Fatal(warnings)
+	}
+	for i, p := range []map[string]any{{"$x": 1}, {"big": strings.Repeat("x", 8193)}} {
+		c.Time("u", "bad").End(p)
+		if warnings != 3+i {
+			t.Fatalf("invalid props case %d got %d warnings", i, warnings)
+		}
+	}
+	if err := c.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	events := next(t, ch, time.Second).Events
+	if len(events) != 3 {
+		t.Fatal(events)
+	}
+	for i, id := range []string{"u-9", "bound", "other"} {
+		e := events[i]
+		p := properties(t, e)
+		if e.Event != "$timing" || e.DistinctID != id || p["$duration_ms"] != []float64{40, 86400000, 1}[i] || (i != 0 && len(p) != 5) {
+			t.Fatal(e, p)
+		}
+	}
+	want := map[string]any{"$platform": "server", "$runtime": "go", "$runtime_version": runtime.Version(), "ok": true, "$name": "job", "$duration_ms": 40.0}
+	if p := properties(t, events[0]); !maps.Equal(p, want) {
+		t.Fatal(p)
+	}
+}
+
+func TestServerTimerRefused(t *testing.T) {
+	ep, ch := server(t, nil)
+	warnings := 0
+	log := func(string) { warnings++ }
+	old := internal.DefaultLogger
+	internal.DefaultLogger = log
+	t.Cleanup(func() { internal.DefaultLogger = old })
+	c := NewServerClient("k&?", ep, WithLogger(log))
+	refused := func(client *ServerClient, id any, name string) {
+		t.Helper()
+		before := warnings
+		timer := client.Time(id, name)
+		if timer != nil || warnings != before+1 {
+			t.Fatalf("Time(%v, %q) returned %v, warnings %d", id, name, timer, warnings-before)
+		}
+		timer.End(nil)
+		if warnings != before+1 {
+			t.Fatal("nil End warned")
+		}
+	}
+	for _, id := range []any{"", 4, nil, "\xff"} {
+		refused(c, id, "job")
+	}
+	for _, name := range []string{"", "\xff", strings.Repeat("é", 256)} {
+		refused(c, "u", name)
+	}
+	refused(nil, "u", "job")
+	timer := c.Time("u", "job")
+	if err := c.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	refused(c, "u", "job")
+	before := warnings
+	timer.End(nil)
+	if warnings != before+1 || len(ch) != 0 {
+		t.Fatal(warnings, len(ch))
+	}
+}
+
+func TestTimerClock(t *testing.T) {
+	start := internal.Clock()
+	if internal.Clock() < start {
+		t.Fatal("clock went backwards")
 	}
 }
