@@ -140,3 +140,23 @@ func TestServerTimeoutAndEviction(t *testing.T) {
 		t.Fatal(err, warnings)
 	}
 }
+
+func TestServerTrackReservedNames(t *testing.T) {
+	ep, ch := server(t, nil)
+	warnings := 0
+	c := NewServerClient("k&?", ep, WithLogger(func(string) { warnings++ }))
+	for i, name := range reservedNames {
+		c.Track("u", name, nil)
+		if warnings != i+1 {
+			t.Errorf("after %s got %d warnings, want %d", name, warnings, i+1)
+		}
+	}
+	c.Track("u", "valid", nil)
+	if err := c.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	events := next(t, ch, time.Second).Events
+	if len(events) != 1 || events[0].Event != "valid" {
+		t.Fatalf("expected only valid, got %v", events)
+	}
+}

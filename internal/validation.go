@@ -17,17 +17,22 @@ func (l Logger) warn(message string) {
 	l("duckpanel: " + message)
 }
 
-// ValidateTrack merges layers in increasing priority order and freezes the
-// validated JSON so later changes to caller properties cannot alter the queue.
 func ValidateTrack(name string, warn Logger, layers ...map[string]any) json.RawMessage {
-	if name == "$error" {
-		warn.warn("$error is the SDK's own report name, ignored")
+	switch name {
+	case "$error", "$timing", "$app_start", "$screen_load", "$web_vitals", "$hang", "$frame_stats", "$network_stats":
+		warn.warn(name + " is reserved by the SDK; event dropped")
 		return nil
 	}
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 255 {
 		warn.warn("event name must contain 1 to 255 characters; event dropped")
 		return nil
 	}
+	return ValidateProps(warn, layers...)
+}
+
+// ValidateProps merges layers in increasing priority order and freezes the
+// validated JSON so later changes to caller properties cannot alter the queue.
+func ValidateProps(warn Logger, layers ...map[string]any) json.RawMessage {
 	props := map[string]any{}
 	for _, layer := range layers {
 		maps.Copy(props, layer)

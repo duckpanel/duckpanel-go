@@ -326,3 +326,23 @@ func TestNetworkAndServerBackoff(t *testing.T) {
 	}
 	finish(t, c)
 }
+
+var reservedNames = []string{"$error", "$timing", "$app_start", "$screen_load", "$web_vitals", "$hang", "$frame_stats", "$network_stats"}
+
+func TestTrackReservedNames(t *testing.T) {
+	ep, ch := server(t, nil)
+	warnings := 0
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithLogger(func(string) { warnings++ }))
+	for i, name := range reservedNames {
+		c.Track(name, nil)
+		if warnings != i+1 {
+			t.Errorf("after %s got %d warnings, want %d", name, warnings, i+1)
+		}
+	}
+	c.Track("valid", nil)
+	finish(t, c)
+	events := next(t, ch, time.Second).Events
+	if len(events) != 1 || events[0].Event != "valid" {
+		t.Fatalf("expected only valid, got %v", events)
+	}
+}
