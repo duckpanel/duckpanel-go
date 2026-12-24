@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"runtime"
 	"strconv"
 	"strings"
@@ -268,5 +269,41 @@ func TestTimerClock(t *testing.T) {
 	start := internal.Clock()
 	if internal.Clock() < start {
 		t.Fatal("clock went backwards")
+	}
+}
+
+func TestServerRecover(t *testing.T) {
+	ep, ch := server(t, nil)
+	c := NewServerClient("k&?", ep, WithLogger(func(s string) { t.Error(s) }))
+	var line int
+	if got := runRecover(c.Recover, func() { panicString(&line) }); got != "boom" {
+		t.Fatal(got)
+	}
+	original := errors.New("failed")
+	if got := runRecover(c.Context("request", map[string]any{"route": "/a"}).Recover, func() { panic(original) }); got != original {
+		t.Fatal(got)
+	}
+	if got := runRecover(c.Recover, func() { panic(http.ErrAbortHandler) }); got != http.ErrAbortHandler {
+		t.Fatal(got)
+	}
+	if err := c.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	events := next(t, ch, time.Second).Events
+	if len(events) != 2 || events[0].DistinctID != "$server" || events[1].DistinctID != "request" {
+		t.Fatal(events)
+	}
+	for i, want := range []string{"boom", "failed"} {
+		p := properties(t, events[i])
+		if p["$error_message"] != want || p["$handled"] != false || p["$fatal"] != false || p["$mechanism"] != "exception" {
+			t.Fatal(p)
+		}
+	}
+	if p := properties(t, events[1]); p["route"] != "/a" {
+		t.Fatal(p)
+	}
+	top := properties(t, events[0])["$frames"].([]any)[0].(map[string]any)
+	if !strings.HasSuffix(top["function"].(string), ".panicString") || top["line"] != float64(line+1) {
+		t.Fatal(top)
 	}
 }

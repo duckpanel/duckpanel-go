@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/http"
 	"runtime"
 	"sync/atomic"
 	"time"
@@ -178,6 +179,26 @@ func (h ServerContext) CaptureError(err error, opts ...ServerErrorOptions) {
 	}
 	if id := h.identity(); id != "" {
 		h.client.client.report(err, o.Context, h.client.cfg, 0, []crumb{}, "", id, h.props)
+	}
+}
+
+// Recover reports a panic as unhandled and re-panics with the original value.
+// The report has $fatal false, since a caller such as net/http may still
+// recover the panic. It skips http.ErrAbortHandler. Call it directly with
+// defer c.Recover().
+func (c *ServerClient) Recover() { ServerContext{client: c}.repanic(recover()) }
+
+// Recover reports a panic under the handle's ID and properties, then re-panics.
+// Call it directly with defer h.Recover().
+func (h ServerContext) Recover() { h.repanic(recover()) }
+
+func (h ServerContext) repanic(r any) {
+	if r == nil {
+		return
+	}
+	defer panic(r)
+	if r != http.ErrAbortHandler {
+		h.CaptureError(panicReport{r})
 	}
 }
 

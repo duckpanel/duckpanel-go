@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The server client and its contexts add `Recover` for panics. It reports them with `$handled` and `$fatal` false and re-panics.
 - The device client adds `Time` and `TimeEnd` for timings, `Screen` for `$screen_name` on error reports, `RouteName` for paths and `Recover` for panics.
 - The device client accepts `WithPerformance` and `WithPerformanceSampleRate`.
 - The server client supports contract 1.3 timings with `Time` and `End`.

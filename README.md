@@ -203,19 +203,13 @@ warns once and drops the report without trying another ID. The SDK never
 generates or stores the fallback as an identity.
 Reports have an empty trail and default to the production environment.
 
-Go has no chainable process-wide crash handler, so capture is manual.
-There are no automatic error hooks or `capture_errors` option. To report a
-panic and preserve its behaviour, defer this in the handler after creating
-`events` (using the standard `fmt` package).
-
-```go
-defer func() {
-    if v := recover(); v != nil {
-        events.CaptureError(fmt.Errorf("panic: %v", v))
-        panic(v)
-    }
-}()
-```
+Go has no chainable process-wide crash handler, so there are no automatic
+error hooks or `capture_errors` option. Instead, put `defer events.Recover()`
+at the top of a handler (or `defer client.Recover()` in a goroutine). It
+reports a panic as unhandled with `$fatal` false, because a caller such as
+`net/http` may still recover it, then panics again with the same value. A
+context's `Recover` uses that context's ID and properties; the client's uses
+`$server`. It skips `http.ErrAbortHandler`.
 
 ### Delivery and shutdown
 

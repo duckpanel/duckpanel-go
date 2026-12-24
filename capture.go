@@ -155,7 +155,7 @@ func (c *Client) report(err error, fields map[string]any, cfg config, generation
 	p := map[string]any{
 		"$mechanism":     "exception",
 		"$error_type":    cut(kind, 1024),
-		"$error_message": cut(err.Error(), 8192), "$handled": !fatal, "$fatal": fatal,
+		"$error_message": cut(err.Error(), 8192), "$handled": !fatal, "$fatal": fatal && !cfg.server,
 		"$environment": cut(reportEnvironment(cfg.environment), 1024), "$repeats": 0,
 	}
 	if screen != "" {
