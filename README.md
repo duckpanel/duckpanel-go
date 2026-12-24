@@ -100,6 +100,8 @@ if err != nil {
 
 Error reports from both clients set `$mechanism` to `exception` and include a line number in each frame but omit the column because Go provides none.
 
+The SDK sends the error message exactly as `err.Error()` or the panic value gives it. To scrub it, pass `duckpanel.WithBeforeSend` when creating either client, edit `report["$error_message"]` in the map your function receives and return the map, or return nil to discard the report.
+
 ## Timings
 
 ```go
