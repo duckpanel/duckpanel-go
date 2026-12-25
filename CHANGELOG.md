@@ -2,8 +2,8 @@
 
 ## Unreleased
 
+- Both clients send configured release and update IDs and non-production environments on every event, including timings.
 - The device client adds `$session_start: true` to the first event queued in each session.
-
 - Both clients warn and drop reserved properties while keeping the event, and reject `Track` calls for `$group_set`.
 - The server client and its contexts add `Recover` for panics. It reports them with `$handled` and `$fatal` false and re-panics.
 - The device client adds `Time` and `TimeEnd` for timings, `Screen` for `$screen_name` on error reports, `RouteName` for paths and `Recover` for panics.

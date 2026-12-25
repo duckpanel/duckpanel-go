@@ -7,22 +7,22 @@ import (
 )
 
 type config struct {
-	performance                      map[string]bool
-	performanceSampleRate            float64
-	server                           bool
-	shutdown                         time.Duration
-	defaults                         map[string]any
-	eventTime                        *int64
-	beforeSend                       func(map[string]any) map[string]any
-	now                              func() time.Time
-	after                            func(time.Duration) (<-chan time.Time, func() bool)
-	outByDefault                     bool
-	environment, release, appVersion string
-	endpoint, dir                    string
-	at, limit                        int
-	interval, timeout                time.Duration
-	warn                             internal.Logger
-	ttl                              any
+	performance                                map[string]bool
+	performanceSampleRate                      float64
+	server                                     bool
+	shutdown                                   time.Duration
+	defaults                                   map[string]any
+	eventTime                                  *int64
+	beforeSend                                 func(map[string]any) map[string]any
+	now                                        func() time.Time
+	after                                      func(time.Duration) (<-chan time.Time, func() bool)
+	outByDefault                               bool
+	environment, release, updateID, appVersion string
+	endpoint, dir                              string
+	at, limit                                  int
+	interval, timeout                          time.Duration
+	warn                                       internal.Logger
+	ttl                                        any
 }
 
 type Option interface{ apply(*config) }
@@ -78,6 +78,9 @@ func clamp[T ~int | ~int64](n, low, high T, name string, warn internal.Logger) T
 func WithEnvironment(value string) Option { return option(func(c *config) { c.environment = value }) }
 
 func WithRelease(value string) Option { return option(func(c *config) { c.release = value }) }
+
+// WithUpdateID sets the update identifier sent with every event.
+func WithUpdateID(value string) Option { return option(func(c *config) { c.updateID = value }) }
 
 func WithAppVersion(value string) Option { return option(func(c *config) { c.appVersion = value }) }
 

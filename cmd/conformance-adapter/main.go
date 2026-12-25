@@ -17,7 +17,7 @@ func main() {
 	out := json.NewEncoder(os.Stdout)
 	hello := map[string]any{
 		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.3",
-		"capabilities": []string{"storage", "sync_storage", "gzip", "exceptions", "instances", "await_flush", "session_start"},
+		"capabilities": []string{"storage", "sync_storage", "gzip", "exceptions", "instances", "await_flush", "release_on_events", "session_start"},
 		"skips": map[string]string{
 			"C-PLAT-1":  "Headless Go has no device metadata APIs.",
 			"C-PLAT-5":  "Go applications have no guaranteed package version.",
@@ -77,6 +77,7 @@ type command struct {
 		Limit                 *int   `json:"max_queued_events"`
 		OptOut                bool   `json:"opt_out_by_default"`
 		AppVersion            string `json:"app_version"`
+		UpdateID              string `json:"update_id"`
 		Environment, Release  string
 		TTL                   any
 	}
@@ -98,6 +99,7 @@ func (c command) execute(now *time.Duration) (any, error) {
 			duckpanel.WithStorageDirectory(os.Getenv("DUCKPANEL_CONFORMANCE_STATE_DIR")),
 			duckpanel.WithEndpoint(o.Endpoint),
 			duckpanel.WithOptOutByDefault(o.OptOut), duckpanel.WithTTL(o.TTL),
+			duckpanel.WithUpdateID(o.UpdateID),
 			duckpanel.WithRelease(o.Release), duckpanel.WithAppVersion(o.AppVersion),
 		}
 		if o.Environment != "" {

@@ -64,7 +64,7 @@ func (c *Client) TimeEnd(name string, props map[string]any) {
 				base[key] = v
 			}
 		}
-		raw := internal.ValidateProps(w.warn, base, props, map[string]any{"$name": name, "$duration_ms": elapsed.Milliseconds()})
+		raw := internal.ValidateProps(w.warn, base, w.releaseFields, props, map[string]any{"$name": name, "$duration_ms": elapsed.Milliseconds()})
 		if raw == nil {
 			w.Dropped++
 			return

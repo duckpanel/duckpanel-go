@@ -161,6 +161,9 @@ func (c *Client) report(err error, fields map[string]any, cfg config, generation
 	if screen != "" {
 		p["$screen_name"] = screen
 	}
+	if cfg.updateID != "" {
+		p["$update_id"] = cut(cfg.updateID, 1024)
+	}
 	if cfg.release != "" {
 		p["$release"] = cut(cfg.release, 1024)
 	}

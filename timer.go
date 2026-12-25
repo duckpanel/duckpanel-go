@@ -67,7 +67,7 @@ func (t *Timer) End(props map[string]any) {
 				return
 			}
 		}
-		raw := internal.ValidateProps(w.warn, w.auto, props, map[string]any{"$name": t.name, "$duration_ms": elapsed.Milliseconds()})
+		raw := internal.ValidateProps(w.warn, w.auto, w.releaseFields, props, map[string]any{"$name": t.name, "$duration_ms": elapsed.Milliseconds()})
 		if raw == nil {
 			w.Dropped++
 			return

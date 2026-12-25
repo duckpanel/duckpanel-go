@@ -124,7 +124,7 @@ func (h ServerContext) Track(name string, p map[string]any, opts ...TrackOption)
 		}
 	}
 	_ = h.client.client.call(context.Background(), func(w *worker) {
-		raw := internal.ValidateTrack(name, w.warn, w.defaults, w.auto, h.props, filterProps(p, w.warn))
+		raw := internal.ValidateTrack(name, w.warn, w.defaults, w.auto, w.releaseFields, h.props, filterProps(p, w.warn))
 		if raw == nil {
 			w.Dropped++
 			return

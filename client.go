@@ -27,13 +27,14 @@ type worker struct {
 	limiter    errorLimiter
 	generation uint64
 	internal.State
-	session   string
-	marked    string
-	lastTrack time.Time
-	auto      map[string]any
-	timers    map[string]time.Duration
-	trail     []crumb
-	screen    string
+	session       string
+	marked        string
+	lastTrack     time.Time
+	auto          map[string]any
+	releaseFields map[string]any
+	timers        map[string]time.Duration
+	trail         []crumb
+	screen        string
 	config
 	defaultTTL   internal.TTL
 	path, url    string
@@ -148,7 +149,17 @@ func newWorker(key string, opts []Option) *worker {
 		cfg.warn("duckpanel: invalid request timeout, using 30 seconds")
 		cfg.timeout = 30 * time.Second
 	}
-	w := &worker{config: cfg, defaultTTL: internal.ValidTTL(cfg.ttl, cfg.now(), cfg.warn), http: &http.Client{Timeout: cfg.timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	fields := make(map[string]any)
+	if cfg.release != "" {
+		fields["$release"] = cfg.release
+	}
+	if cfg.updateID != "" {
+		fields["$update_id"] = cfg.updateID
+	}
+	if cfg.environment != "" && cfg.environment != "production" {
+		fields["$environment"] = cfg.environment
+	}
+	w := &worker{config: cfg, releaseFields: fields, defaultTTL: internal.ValidTTL(cfg.ttl, cfg.now(), cfg.warn), http: &http.Client{Timeout: cfg.timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	if key != "" {
 		w.url = cfg.endpoint + internal.BatchPath(key)
 	} else {

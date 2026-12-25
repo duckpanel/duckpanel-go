@@ -89,7 +89,7 @@ func (w *worker) track(name string, props map[string]any, ttl any) {
 	session := w.sessionAt(now)
 	props = filterProps(props, w.warn)
 	super := filterProps(w.Super, nil)
-	raw := internal.ValidateTrack(name, w.warn, super, w.auto, w.sessionProps(session), props)
+	raw := internal.ValidateTrack(name, w.warn, super, w.auto, w.releaseFields, w.sessionProps(session), props)
 	if raw == nil {
 		w.Dropped++
 		w.save()

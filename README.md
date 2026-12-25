@@ -203,7 +203,10 @@ handle's ID, then the fixed literal `$server` if both are absent. A nil ID
 counts as absent. If the selected ID is empty or isn't a string, the SDK
 warns once and drops the report without trying another ID. The SDK never
 generates or stores the fallback as an identity.
-Reports have an empty trail and default to the production environment.
+Reports have an empty trail.
+
+On both clients, `WithRelease`, `WithUpdateID` and `WithEnvironment` apply to every event,
+including timings. Only error reports include the default environment, `production`.
 
 Go has no chainable process-wide crash handler, so there are no automatic
 error hooks or `capture_errors` option. Instead, put `defer events.Recover()`

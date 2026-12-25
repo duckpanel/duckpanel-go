@@ -17,7 +17,7 @@ func main() {
 	out := json.NewEncoder(os.Stdout)
 	hello := map[string]any{
 		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.3",
-		"capabilities": []string{"server", "context", "exceptions", "gzip", "instances", "await_flush"},
+		"capabilities": []string{"server", "context", "exceptions", "gzip", "instances", "await_flush", "release_on_events"},
 		"skips":        map[string]string{},
 	}
 	if err := out.Encode(map[string]any{"hello": hello}); err != nil {
@@ -71,6 +71,7 @@ type command struct {
 		Shutdown             *int           `json:"shutdown_timeout_ms"`
 		DefaultProps         map[string]any `json:"default_props"`
 		Time                 *int64
+		UpdateID             string `json:"update_id"`
 		Environment, Release string
 		TTL                  any
 	}
@@ -108,6 +109,7 @@ func (a *adapter) execute(c command) (any, error) {
 			duckpanel.WithDefaultProps(o.DefaultProps),
 			duckpanel.WithEndpoint(o.Endpoint),
 			duckpanel.WithTTL(o.TTL),
+			duckpanel.WithUpdateID(o.UpdateID),
 			duckpanel.WithRelease(o.Release),
 		}
 		if o.Environment != "" {
