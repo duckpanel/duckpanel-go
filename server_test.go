@@ -150,12 +150,12 @@ func TestServerTimeoutAndEviction(t *testing.T) {
 
 func TestServerTrackReservedNames(t *testing.T) {
 	ep, ch := server(t, nil)
-	warnings := 0
-	c := NewServerClient("k&?", ep, WithLogger(func(string) { warnings++ }))
+	var warnings []string
+	c := NewServerClient("k&?", ep, WithLogger(func(s string) { warnings = append(warnings, s) }))
 	for i, name := range reservedNames {
 		c.Track("u", name, nil)
-		if warnings != i+1 {
-			t.Errorf("after %s got %d warnings, want %d", name, warnings, i+1)
+		if len(warnings) != i+1 || !strings.HasPrefix(warnings[i], "duckpanel: "+name+" ") {
+			t.Fatalf("expected one warning for %s, got %v", name, warnings)
 		}
 	}
 	c.Track("u", "valid", nil)

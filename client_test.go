@@ -409,8 +409,11 @@ func TestReservedProperties(t *testing.T) {
 			for _, k := range names {
 				p[k] = "caller"
 			}
-			var warnings []string
-			log := WithLogger(func(s string) { warnings = append(warnings, s) })
+			warnings := make(map[string]int)
+			log := WithLogger(func(s string) {
+				name, _, _ := strings.Cut(strings.TrimPrefix(s, "duckpanel: "), " ")
+				warnings[name]++
+			})
 			if source == "track" || source == "register" {
 				c := New("k&?", ep, log, WithStorageDirectory(t.TempDir()))
 				if source == "register" {
@@ -444,10 +447,36 @@ func TestReservedProperties(t *testing.T) {
 				t.Fatal(events)
 			}
 			for _, k := range names {
-				if got[k] == "caller" || p[k] != "caller" || strings.Count(strings.Join(warnings, "\n"), "duckpanel: "+k+" ") != 1 {
+				if got[k] == "caller" || p[k] != "caller" || warnings[k] != 1 {
 					t.Fatalf("%s sent=%v original=%v warnings=%v", k, got[k], p[k], warnings)
 				}
 			}
 		})
+	}
+}
+
+func TestSavedReservedProperties(t *testing.T) {
+	dir := t.TempDir()
+	state := `{"Anonymous":"anon","Super":{"$groups":{"team":"old"},"keep":1}}`
+	if err := os.WriteFile(internal.StatePath(dir, "k&?"), []byte(state), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ep, ch := server(t, nil)
+	c := New("k&?", ep, WithStorageDirectory(dir), WithLogger(func(s string) { t.Errorf("unexpected warning: %s", s) }))
+	c.Track("tracked", nil)
+	c.CaptureError(fmt.Errorf("failure"), nil)
+	finish(t, c)
+	events := next(t, ch, time.Second).Events
+	if len(events) != 2 || events[0].Event != "tracked" || events[1].Event != "$error" {
+		t.Fatalf("expected tracked and $error, got %v", events)
+	}
+	for _, e := range events {
+		var props map[string]any
+		if err := json.Unmarshal(e.Props, &props); err != nil {
+			t.Fatal(err)
+		}
+		if _, found := props["$groups"]; found || props["keep"] != float64(1) {
+			t.Errorf("%s properties: %v", e.Event, props)
+		}
 	}
 }
