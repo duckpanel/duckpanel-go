@@ -326,6 +326,10 @@ func (w *worker) sendError(p map[string]any, t []crumb, f []frame, key errorKey)
 	session := w.sessionAt(now)
 	maps.Copy(p, w.auto)
 	maps.Copy(p, w.sessionProps(session))
+	delete(p, "$groups")
+	if len(w.Groups) > 0 {
+		p["$groups"] = w.Groups
+	}
 	if w.enqueueReport(p, t, f, key, now, w.distinctID(), nil) {
 		w.session, w.lastTrack, w.marked = session, now, session
 	}

@@ -17,7 +17,7 @@ func main() {
 	out := json.NewEncoder(os.Stdout)
 	hello := map[string]any{
 		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.3",
-		"capabilities": []string{"storage", "sync_storage", "gzip", "exceptions", "instances", "await_flush", "release_on_events", "session_start", "screen_on_events"},
+		"capabilities": []string{"storage", "sync_storage", "gzip", "exceptions", "instances", "await_flush", "release_on_events", "session_start", "screen_on_events", "groups"},
 		"skips": map[string]string{
 			"C-PLAT-1":  "Headless Go has no device metadata APIs.",
 			"C-PLAT-5":  "Go applications have no guaranteed package version.",
@@ -67,7 +67,10 @@ type command struct {
 	ID                       int
 	Cmd, Key, Event, Message string
 	UserID                   string `json:"user_id"`
-	Props, Context           map[string]any
+	Type                     string
+	GroupID                  *string `json:"group_id"`
+	Props                    json.RawMessage
+	Context                  map[string]any
 	Options                  struct {
 		Performance           map[string]bool
 		PerformanceSampleRate json.RawMessage `json:"performance_sample_rate"`
@@ -87,7 +90,24 @@ type command struct {
 
 func (c command) execute(now *time.Duration) (any, error) {
 	o := c.Options
+	var props map[string]any
+	if len(c.Props) > 0 {
+		if err := json.Unmarshal(c.Props, &props); err != nil {
+			if c.Cmd != "group" {
+				return nil, err
+			}
+			// The adapter stands in for the Go compiler, which rejects non-map properties.
+			internal.DefaultLogger("duckpanel: group properties must be an object")
+			return nil, nil
+		}
+	}
 	switch c.Cmd {
+	case "group":
+		if c.GroupID == nil {
+			duckpanel.ForgetGroup(c.Type)
+		} else {
+			duckpanel.Group(c.Type, *c.GroupID, props)
+		}
 	case "endpoint":
 		base := internal.ResolveEndpoint(c.Endpoint, internal.DefaultLogger)
 		if base == "" {
@@ -131,7 +151,7 @@ func (c command) execute(now *time.Duration) (any, error) {
 	case "time":
 		duckpanel.Time(c.Name)
 	case "time_end":
-		duckpanel.TimeEnd(c.Name, c.Props)
+		duckpanel.TimeEnd(c.Name, props)
 	case "screen":
 		duckpanel.Screen(c.Name)
 	case "route":
@@ -139,15 +159,15 @@ func (c command) execute(now *time.Duration) (any, error) {
 	case "route_name":
 		return duckpanel.RouteName(c.Route), nil
 	case "track":
-		duckpanel.Track(c.Event, c.Props, duckpanel.WithTTL(o.TTL))
+		duckpanel.Track(c.Event, props, duckpanel.WithTTL(o.TTL))
 	case "identify":
 		duckpanel.Identify(c.UserID)
 	case "set":
-		duckpanel.SetUserProperties(c.Props)
+		duckpanel.SetUserProperties(props)
 	case "set_once":
-		duckpanel.SetOnce(c.Props)
+		duckpanel.SetOnce(props)
 	case "add":
-		for k, v := range c.Props {
+		for k, v := range props {
 			n, ok := v.(float64)
 			if !ok {
 				return nil, errors.New("expected numeric increment")
@@ -155,7 +175,7 @@ func (c command) execute(now *time.Duration) (any, error) {
 			duckpanel.Increment(k, n)
 		}
 	case "register":
-		duckpanel.Register(c.Props)
+		duckpanel.Register(props)
 	case "reset":
 		duckpanel.Reset()
 	case "opt_out":

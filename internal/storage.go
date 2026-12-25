@@ -18,6 +18,7 @@ type State struct {
 	JournalSeq uint64   `json:"journal_seq"`
 	Anonymous  string
 	User       string
+	Groups     map[string]string `json:"groups,omitempty"`
 	Super      map[string]json.RawMessage
 	OptedOut   *bool
 	journalErr error

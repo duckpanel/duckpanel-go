@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The device client adds `Group` and `ForgetGroup` to remember accounts across launches.
+
 - The device client includes the current `$screen_name` on ordinary events.
 - Both clients send configured release and update IDs and non-production environments on every event, including timings.
 - The device client adds `$session_start: true` to the first event queued in each session.

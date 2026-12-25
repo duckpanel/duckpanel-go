@@ -76,6 +76,12 @@ A hard process kill loses no completed write. The SDK writes to the operating sy
 
 Call `duckpanel.Identify(userID)` after sign-in and `duckpanel.Reset()` on sign-out. Identity belongs to the client. Avoid sharing a client across unrelated users.
 
+## Groups
+
+Use `duckpanel.Group("company", "acme", map[string]any{"plan": "pro"})` to remember an account and send its properties. Pass `nil` for properties to remember it silently. The device client includes up to five account types in `$groups` on events and errors across restarts. Timings omit them.
+
+Call `duckpanel.ForgetGroup("company")` to forget one type or `Reset()` to forget all. Opting out keeps saved accounts and ignores group changes until you opt back in.
+
 ## Opt-out
 
 `duckpanel.OptOut()` clears queued events and saves the device choice. Check it with `duckpanel.HasOptedOut()`. Call `duckpanel.OptIn()` when consent is granted. To start opted out, pass `duckpanel.WithOptOutByDefault(true)` at init.

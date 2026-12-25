@@ -85,6 +85,11 @@ func (w *worker) track(name string, props map[string]any, ttl any) {
 	if w.out() {
 		return
 	}
+	w.queueTrack(name, props, ttl, nil)
+}
+
+// A non-nil replacement is the proposed account map for an SDK group update.
+func (w *worker) queueTrack(name string, props map[string]any, ttl any, replacement map[string]string) {
 	now := w.now()
 	session := w.sessionAt(now)
 	props = filterProps(props, w.warn)
@@ -93,11 +98,30 @@ func (w *worker) track(name string, props map[string]any, ttl any) {
 	if w.screen != "" {
 		screen = map[string]any{"$screen_name": w.screen}
 	}
-	raw := internal.ValidateTrack(name, w.warn, super, w.auto, w.releaseFields, screen, w.sessionProps(session), props)
-	if raw == nil {
-		w.Dropped++
+	sdk := w.sessionProps(session)
+	groups := w.Groups
+	if replacement != nil {
+		groups = replacement
+	}
+	if len(groups) > 0 {
+		sdk["$groups"] = groups
+	}
+	layers := []map[string]any{super, w.auto, w.releaseFields, screen, sdk, props}
+	var raw json.RawMessage
+	if replacement != nil {
+		raw = internal.ValidateProps(w.warn, layers...)
+		if raw == nil {
+			return
+		}
+		w.Groups = replacement
 		w.save()
-		return
+	} else {
+		raw = internal.ValidateTrack(name, w.warn, layers...)
+		if raw == nil {
+			w.Dropped++
+			w.save()
+			return
+		}
 	}
 	w.session, w.lastTrack = session, now
 	e := internal.Event{Event: name, Time: now.UnixMilli(), DistinctID: w.distinctID(), Props: raw, TTLDays: w.defaultTTL.ForEvent(name, now, ttl, w.warn)}
@@ -157,6 +181,7 @@ func (c *Client) Reset() {
 		w.User = ""
 		w.Anonymous = internal.UUID()
 		w.Super = nil
+		w.Groups = nil
 		w.session = internal.UUID()
 		w.lastTrack = w.now()
 		w.generation++
