@@ -3,6 +3,7 @@ package duckpanel
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -53,5 +54,17 @@ func TestReleaseFields(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestReleaseFieldsLimit(t *testing.T) {
+	ep, ch := server(t, nil)
+	want := strings.Repeat("x", 1024)
+	c := New("k&?", ep, WithStorageDirectory(t.TempDir()), WithRelease(want+"r"), WithUpdateID(want+"u"))
+	c.Track("open", nil)
+	finish(t, c)
+	p := properties(t, next(t, ch, time.Second).Events[0])
+	if p["$release"] != want || p["$update_id"] != want {
+		t.Fatal("expected release and update ID cut to 1024")
 	}
 }

@@ -76,6 +76,8 @@ A hard process kill loses no completed write. The SDK writes to the operating sy
 
 Call `duckpanel.Identify(userID)` after sign-in and `duckpanel.Reset()` on sign-out. Identity belongs to the client. Avoid sharing a client across unrelated users.
 
+The first event of each session carries `$session_start: true`.
+
 ## Groups
 
 Use `duckpanel.Group("company", "acme", map[string]any{"plan": "pro"})` to remember an account and send its properties. Pass `nil` for properties to remember it silently. The device client includes up to five account types in `$groups` on events and errors across restarts. Timings omit them.

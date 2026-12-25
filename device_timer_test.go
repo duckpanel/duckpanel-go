@@ -126,3 +126,40 @@ func TestDeviceTimerConsent(t *testing.T) {
 		t.Fatal(events)
 	}
 }
+
+func TestTimerReservedProperties(t *testing.T) {
+	for _, kind := range []string{"device", "server"} {
+		t.Run(kind, func(t *testing.T) {
+			ep, ch := server(t, nil)
+			var warnings []string
+			logger := WithLogger(func(s string) { warnings = append(warnings, s) })
+			props := map[string]any{"$session_start": true, "ok": 1}
+			bad := map[string]any{"$other": 1}
+			if kind == "device" {
+				c := New("k&?", ep, logger, WithStorageDirectory(t.TempDir()))
+				c.Track("open", nil)
+				c.Time("load")
+				c.TimeEnd("load", props)
+				c.Time("bad")
+				c.TimeEnd("bad", bad)
+				finish(t, c)
+			} else {
+				c := NewServerClient("k&?", ep, logger)
+				c.Track("u", "open", nil)
+				c.Time("u", "load").End(props)
+				c.Time("u", "bad").End(bad)
+				if err := c.Shutdown(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			events := next(t, ch, time.Second).Events
+			if len(events) != 2 || events[1].Event != "$timing" {
+				t.Fatalf("got %d events, want open and timing, warnings %v", len(events), warnings)
+			}
+			p := properties(t, events[1])
+			if _, has := p["$session_start"]; has || p["ok"] != float64(1) || len(warnings) != 2 || !strings.Contains(warnings[0], "$session_start") {
+				t.Fatal(p, warnings)
+			}
+		})
+	}
+}

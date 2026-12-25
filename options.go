@@ -76,11 +76,15 @@ func clamp[T ~int | ~int64](n, low, high T, name string, warn internal.Logger) T
 	return max(low, min(high, n))
 }
 
+// WithEnvironment sets $environment on error reports and on other events
+// when the environment is not production.
 func WithEnvironment(value string) Option { return option(func(c *config) { c.environment = value }) }
 
+// WithRelease sets $release on every event, cut to 1024 UTF-8 bytes.
 func WithRelease(value string) Option { return option(func(c *config) { c.release = value }) }
 
-// WithUpdateID sets the update identifier sent with every event.
+// WithUpdateID sets $update_id on every event and error report,
+// cut to 1024 UTF-8 bytes.
 func WithUpdateID(value string) Option { return option(func(c *config) { c.updateID = value }) }
 
 func WithAppVersion(value string) Option { return option(func(c *config) { c.appVersion = value }) }

@@ -151,10 +151,10 @@ func newWorker(key string, opts []Option) *worker {
 	}
 	fields := make(map[string]any)
 	if cfg.release != "" {
-		fields["$release"] = cfg.release
+		fields["$release"] = cut(cfg.release, 1024)
 	}
 	if cfg.updateID != "" {
-		fields["$update_id"] = cfg.updateID
+		fields["$update_id"] = cut(cfg.updateID, 1024)
 	}
 	if cfg.environment != "" && cfg.environment != "production" {
 		fields["$environment"] = cfg.environment

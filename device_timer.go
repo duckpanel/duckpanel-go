@@ -49,6 +49,7 @@ func (c *Client) TimeEnd(name string, props map[string]any) {
 			w.Dropped++
 			return
 		}
+		props = filterProps(props, w.warn)
 		for key := range props {
 			if strings.HasPrefix(key, "$") {
 				w.warn("duckpanel: timer property starts with $; event dropped")
