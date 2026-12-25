@@ -55,16 +55,32 @@ func (w *worker) sessionAt(now time.Time) string {
 	return w.session
 }
 
+func filterProps[T any](props map[string]T, warn internal.Logger) map[string]any {
+	if props == nil {
+		return nil
+	}
+	out := make(map[string]any, len(props))
+	for k, v := range props {
+		switch k {
+		case "$session_start", "$groups", "$referrer_host", "$utm_source", "$utm_medium", "$utm_campaign", "$utm_term", "$utm_content":
+			if warn != nil {
+				warn("duckpanel: " + k + " is reserved by the SDK; property dropped")
+			}
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func (w *worker) track(name string, props map[string]any, ttl any) {
 	if w.out() {
 		return
 	}
 	now := w.now()
 	session := w.sessionAt(now)
-	super := make(map[string]any, len(w.Super))
-	for k, v := range w.Super {
-		super[k] = v
-	}
+	props = filterProps(props, w.warn)
+	super := filterProps(w.Super, nil)
 	raw := internal.ValidateTrack(name, w.warn, super, w.auto, map[string]any{"$session_id": session}, props)
 	if raw == nil {
 		w.Dropped++
@@ -99,7 +115,7 @@ func (c *Client) Register(props map[string]any) {
 		if w.out() {
 			return
 		}
-		raw := internal.ValidateTrack("register", w.warn, props)
+		raw := internal.ValidateTrack("register", w.warn, filterProps(props, w.warn))
 		if raw == nil {
 			return
 		}

@@ -46,7 +46,7 @@ func snapshotProps(p map[string]any, warn internal.Logger) map[string]any {
 	if p == nil {
 		return nil
 	}
-	raw, err := json.Marshal(p)
+	raw, err := json.Marshal(filterProps(p, warn))
 	var fields map[string]json.RawMessage
 	if err != nil || json.Unmarshal(raw, &fields) != nil {
 		warn("duckpanel: invalid properties ignored")
@@ -124,7 +124,7 @@ func (h ServerContext) Track(name string, p map[string]any, opts ...TrackOption)
 		}
 	}
 	_ = h.client.client.call(context.Background(), func(w *worker) {
-		raw := internal.ValidateTrack(name, w.warn, w.defaults, w.auto, h.props, p)
+		raw := internal.ValidateTrack(name, w.warn, w.defaults, w.auto, h.props, filterProps(p, w.warn))
 		if raw == nil {
 			w.Dropped++
 			return

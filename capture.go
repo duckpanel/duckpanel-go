@@ -346,10 +346,7 @@ func (w *worker) enqueueReport(p map[string]any, t []crumb, f []frame, key error
 	p["$repeats"] = repeats
 	merged := maps.Clone(p)
 	if !w.server {
-		super = make(map[string]any, len(w.Super))
-		for k, v := range w.Super {
-			super[k] = v
-		}
+		super = filterProps(w.Super, nil)
 	}
 	for k, v := range super {
 		if k == "$context" || k == "$release" || k == "$debug_id" || k == "$update_id" {

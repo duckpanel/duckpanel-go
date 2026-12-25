@@ -380,7 +380,7 @@ func TestNetworkAndServerBackoff(t *testing.T) {
 	finish(t, c)
 }
 
-var reservedNames = []string{"$error", "$timing", "$app_start", "$screen_load", "$web_vitals", "$hang", "$frame_stats", "$network_stats"}
+var reservedNames = []string{"$error", "$timing", "$app_start", "$screen_load", "$web_vitals", "$hang", "$frame_stats", "$network_stats", "$group_set"}
 
 func TestTrackReservedNames(t *testing.T) {
 	ep, ch := server(t, nil)
@@ -397,5 +397,57 @@ func TestTrackReservedNames(t *testing.T) {
 	events := next(t, ch, time.Second).Events
 	if len(events) != 1 || events[0].Event != "valid" {
 		t.Fatalf("expected only valid, got %v", events)
+	}
+}
+
+func TestReservedProperties(t *testing.T) {
+	names := []string{"$session_start", "$groups", "$referrer_host", "$utm_source", "$utm_medium", "$utm_campaign", "$utm_term", "$utm_content"}
+	for _, source := range []string{"track", "register", "server", "context", "defaults"} {
+		t.Run(source, func(t *testing.T) {
+			ep, ch := server(t, nil)
+			p := map[string]any{"keep": true}
+			for _, k := range names {
+				p[k] = "caller"
+			}
+			var warnings []string
+			log := WithLogger(func(s string) { warnings = append(warnings, s) })
+			if source == "track" || source == "register" {
+				c := New("k&?", ep, log, WithStorageDirectory(t.TempDir()))
+				if source == "register" {
+					c.Register(p)
+					c.Track("valid", nil)
+				} else {
+					c.Track("valid", p)
+				}
+				finish(t, c)
+			} else {
+				opts := []Option{ep, log}
+				if source == "defaults" {
+					opts = append(opts, WithDefaultProps(p))
+				}
+				c := NewServerClient("k&?", opts...)
+				switch source {
+				case "context":
+					c.Context("u", p).Track("valid", nil)
+				case "defaults":
+					c.Track("u", "valid", nil)
+				default:
+					c.Track("u", "valid", p)
+				}
+				if err := c.Shutdown(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			events := next(t, ch, time.Second).Events
+			var got map[string]any
+			if len(events) != 1 || json.Unmarshal(events[0].Props, &got) != nil || got["keep"] != true {
+				t.Fatal(events)
+			}
+			for _, k := range names {
+				if got[k] == "caller" || p[k] != "caller" || strings.Count(strings.Join(warnings, "\n"), "duckpanel: "+k+" ") != 1 {
+					t.Fatalf("%s sent=%v original=%v warnings=%v", k, got[k], p[k], warnings)
+				}
+			}
+		})
 	}
 }
