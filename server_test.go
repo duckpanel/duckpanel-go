@@ -351,3 +351,30 @@ func TestServerGroups(t *testing.T) {
 		}
 	}
 }
+
+func TestServerEmptyGroupsAndRejectedGroupSet(t *testing.T) {
+	ep, ch := server(t, nil)
+	var warnings []string
+	c := NewServerClient("k&?", ep, WithLogger(func(s string) { warnings = append(warnings, s) }))
+	// Each value fits separately, but the combined $set exceeds 8192 bytes.
+	value := strings.Repeat("x", 4096)
+	c.Group("u", "company", "a", map[string]any{"one": value, "two": value})
+	c.Track("u", "empty", nil, WithGroups(map[string]string{}))
+	if err := c.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b := next(t, ch, time.Second)
+	if len(b.Events) != 1 || len(warnings) != 1 {
+		t.Fatal(len(b.Events), warnings)
+	}
+	if b.SDK.Dropped != 0 {
+		t.Errorf("rejected group set counted as dropped: %d", b.SDK.Dropped)
+	}
+	var props map[string]any
+	if err := json.Unmarshal(b.Events[0].Props, &props); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := props["$groups"]; ok {
+		t.Error("empty groups sent")
+	}
+}

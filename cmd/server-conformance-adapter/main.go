@@ -211,9 +211,10 @@ func (a *adapter) execute(c command) (any, error) {
 		return key, nil
 	case "track":
 		opts := []duckpanel.TrackOption{duckpanel.WithTTL(o.TTL)}
-		if o.Groups != nil {
+		if o.Groups != nil && string(o.Groups) != "null" {
 			var groups map[string]string
-			if json.Unmarshal(o.Groups, &groups) != nil || groups == nil {
+			if json.Unmarshal(o.Groups, &groups) != nil {
+				// Use a deliberately invalid map so the SDK warns when map[string]string cannot represent the value.
 				groups = map[string]string{"": ""}
 			}
 			opts = append(opts, duckpanel.WithGroups(groups))

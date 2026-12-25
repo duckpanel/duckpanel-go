@@ -132,7 +132,7 @@ func (h ServerContext) Track(name string, p map[string]any, opts ...TrackOption)
 	}
 	_ = h.client.client.call(context.Background(), func(w *worker) {
 		var sdk map[string]any
-		if cfg.groups != nil && w.validGroups(cfg.groups) {
+		if len(cfg.groups) > 0 && w.validGroups(cfg.groups) {
 			sdk = map[string]any{"$groups": cfg.groups}
 		}
 		raw := internal.ValidateTrack(name, w.warn, w.defaults, w.auto, w.releaseFields, h.props, filterProps(p, w.warn), sdk)
@@ -173,6 +173,9 @@ func (h ServerContext) Group(groupType, groupID string, props map[string]any) {
 		}
 		fields := map[string]any{"$group_type": groupType, "$group_id": groupID, "$set": set}
 		raw := internal.ValidateProps(w.warn, w.defaults, w.auto, w.releaseFields, h.props, fields)
+		if raw == nil {
+			return
+		}
 		w.enqueueServer(id, "$group_set", raw, config{})
 	})
 }
