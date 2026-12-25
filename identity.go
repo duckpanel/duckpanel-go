@@ -73,6 +73,14 @@ func filterProps[T any](props map[string]T, warn internal.Logger) map[string]any
 	return out
 }
 
+func (w *worker) sessionProps(session string) map[string]any {
+	p := map[string]any{"$session_id": session}
+	if session != w.marked {
+		p["$session_start"] = true
+	}
+	return p
+}
+
 func (w *worker) track(name string, props map[string]any, ttl any) {
 	if w.out() {
 		return
@@ -81,7 +89,7 @@ func (w *worker) track(name string, props map[string]any, ttl any) {
 	session := w.sessionAt(now)
 	props = filterProps(props, w.warn)
 	super := filterProps(w.Super, nil)
-	raw := internal.ValidateTrack(name, w.warn, super, w.auto, map[string]any{"$session_id": session}, props)
+	raw := internal.ValidateTrack(name, w.warn, super, w.auto, w.sessionProps(session), props)
 	if raw == nil {
 		w.Dropped++
 		w.save()
@@ -91,6 +99,7 @@ func (w *worker) track(name string, props map[string]any, ttl any) {
 	e := internal.Event{Event: name, Time: now.UnixMilli(), DistinctID: w.distinctID(), Props: raw, TTLDays: w.defaultTTL.ForEvent(name, now, ttl, w.warn)}
 	w.remember(e, props)
 	w.enqueue(e)
+	w.marked = session
 }
 
 func (c *Client) Identify(id string) {

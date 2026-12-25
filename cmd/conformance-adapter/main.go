@@ -17,7 +17,7 @@ func main() {
 	out := json.NewEncoder(os.Stdout)
 	hello := map[string]any{
 		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.3",
-		"capabilities": []string{"storage", "sync_storage", "gzip", "exceptions", "instances", "await_flush"},
+		"capabilities": []string{"storage", "sync_storage", "gzip", "exceptions", "instances", "await_flush", "session_start"},
 		"skips": map[string]string{
 			"C-PLAT-1":  "Headless Go has no device metadata APIs.",
 			"C-PLAT-5":  "Go applications have no guaranteed package version.",

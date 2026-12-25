@@ -28,6 +28,7 @@ type worker struct {
 	generation uint64
 	internal.State
 	session   string
+	marked    string
 	lastTrack time.Time
 	auto      map[string]any
 	timers    map[string]time.Duration

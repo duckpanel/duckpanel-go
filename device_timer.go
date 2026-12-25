@@ -58,7 +58,7 @@ func (c *Client) TimeEnd(name string, props map[string]any) {
 		}
 		now := w.now()
 		session := w.sessionAt(now)
-		base := map[string]any{"$session_id": session}
+		base := w.sessionProps(session)
 		for _, key := range []string{"$platform", "$os", "$os_version", "$app_version"} {
 			if v, ok := w.auto[key]; ok {
 				base[key] = v
@@ -71,6 +71,7 @@ func (c *Client) TimeEnd(name string, props map[string]any) {
 		}
 		w.session, w.lastTrack = session, now
 		w.enqueue(internal.Event{Event: "$timing", Time: now.UnixMilli(), DistinctID: w.distinctID(), Props: raw, TTLDays: w.defaultTTL.ForEvent("$timing", now, nil, w.warn)})
+		w.marked = session
 	})
 }
 

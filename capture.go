@@ -320,14 +320,11 @@ func budget(p map[string]any, t []crumb, f []frame, limit int) {
 
 func (w *worker) sendError(p map[string]any, t []crumb, f []frame, key errorKey) {
 	now := w.now()
-	session := w.session
-	if now.Sub(w.lastTrack) > 30*time.Minute {
-		session = internal.UUID()
-	}
+	session := w.sessionAt(now)
 	maps.Copy(p, w.auto)
-	p["$session_id"] = session
+	maps.Copy(p, w.sessionProps(session))
 	if w.enqueueReport(p, t, f, key, now, w.distinctID(), nil) {
-		w.session, w.lastTrack = session, now
+		w.session, w.lastTrack, w.marked = session, now, session
 	}
 }
 

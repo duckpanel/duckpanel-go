@@ -209,3 +209,59 @@ func CaptureBatchForTest(t *testing.T, run func(*Client)) []map[string]any {
 
 // Simulate an additional SDK entry point.
 func WrappedCaptureForTest(err error, fields map[string]any) { CaptureError(err, fields) }
+
+func TestSessionStart(t *testing.T) {
+	for _, first := range []string{"track", "$timing", "$error", "dropped error"} {
+		t.Run(first, func(t *testing.T) {
+			ep, ch := server(t, nil)
+			dir := WithStorageDirectory(t.TempDir())
+			c := New("k&?", ep, dir, WithBeforeSend(func(p map[string]any) map[string]any {
+				if first == "dropped error" {
+					return nil
+				}
+				return p
+			}))
+			want := first
+			switch first {
+			case "track":
+				c.Track("", nil)
+				c.Track("track", nil)
+			case "$timing":
+				c.Time("load")
+				c.TimeEnd("load", nil)
+			case "$error", "dropped error":
+				c.CaptureError(errors.New("oops"), nil)
+				if first == "dropped error" {
+					want = "after"
+					c.Track(want, nil)
+				}
+			}
+			c.Track("second", nil)
+			c.Reset()
+			c.Track("reset", nil)
+			finish(t, c)
+			es := next(t, ch, time.Second).Events
+			if len(es) != 3 || es[0].Event != want {
+				t.Fatal(es)
+			}
+			checkSessionMarks(t, es, true, false, true)
+			c = New("k&?", ep, dir)
+			c.Track("restart", nil)
+			finish(t, c)
+			checkSessionMarks(t, next(t, ch, time.Second).Events, true)
+		})
+	}
+}
+
+func checkSessionMarks(t *testing.T, events []internal.Event, want ...bool) {
+	t.Helper()
+	if len(events) != len(want) {
+		t.Fatal(events)
+	}
+	for i, e := range events {
+		mark, ok := properties(t, e)["$session_start"]
+		if ok != want[i] || (ok && mark != true) {
+			t.Errorf("%s: session mark %v, want present=%v", e.Event, mark, want[i])
+		}
+	}
+}

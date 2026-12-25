@@ -130,6 +130,7 @@ func TestSessionAndLifetime(t *testing.T) {
 	ep, ch := server(t, nil)
 	finish(t, New("k&?", dir, ep))
 	es := next(t, ch, time.Second).Events
+	checkSessionMarks(t, es, true, false, true)
 	id := func(i int) any { return properties(t, es[i])["$session_id"] }
 	if id(0) != id(1) || id(1) == id(2) || es[0].TTLDays != 2 || es[1].TTLDays != f.Days || es[2].TTLDays != f.Days {
 		t.Fatal(es)
