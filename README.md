@@ -114,7 +114,7 @@ The device client measures whole milliseconds on a monotonic clock. Timings omit
 
 ## Screens
 
-Call `client.Screen(name)` to set `$screen_name` on error reports. The client sends the name as given, truncated to 200 characters. Keep IDs out of names. For paths, use `client.Screen(duckpanel.RouteName(path))`.
+Call `client.Screen(name)` to set `$screen_name` on ordinary events and error reports. The client sends the name as given, truncated to 200 characters. Keep IDs out of names. For paths, use `client.Screen(duckpanel.RouteName(path))`.
 
 ## Panics
 

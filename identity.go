@@ -89,7 +89,11 @@ func (w *worker) track(name string, props map[string]any, ttl any) {
 	session := w.sessionAt(now)
 	props = filterProps(props, w.warn)
 	super := filterProps(w.Super, nil)
-	raw := internal.ValidateTrack(name, w.warn, super, w.auto, w.releaseFields, w.sessionProps(session), props)
+	var screen map[string]any
+	if w.screen != "" {
+		screen = map[string]any{"$screen_name": w.screen}
+	}
+	raw := internal.ValidateTrack(name, w.warn, super, w.auto, w.releaseFields, screen, w.sessionProps(session), props)
 	if raw == nil {
 		w.Dropped++
 		w.save()

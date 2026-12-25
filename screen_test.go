@@ -119,3 +119,53 @@ func TestServerWithoutScreen(t *testing.T) {
 		t.Fatal("unexpected server screen")
 	}
 }
+
+func TestScreenOnEvents(t *testing.T) {
+	ep, ch := server(t, nil)
+	c := New("k&?", ep, newFakeClock().option(), WithStorageDirectory(t.TempDir()))
+	c.OptOut()
+	c.Screen("Account")
+	c.OptIn()
+	c.Track("back", nil)
+	c.Reset()
+	c.Track("reset", nil)
+	finish(t, c)
+	events := next(t, ch, time.Second).Events
+	if len(events) != 2 {
+		t.Fatal(len(events))
+	}
+	for _, event := range events {
+		if got := properties(t, event)["$screen_name"]; got != "Account" {
+			t.Errorf("%s screen = %v, want Account", event.Event, got)
+		}
+	}
+}
+
+func TestScreenAtQueueTime(t *testing.T) {
+	ep, ch := server(t, nil)
+	c := New("k&?", ep, newFakeClock().option(), WithStorageDirectory(t.TempDir()))
+	c.Track("before", nil)
+	c.Screen("Shop")
+	c.Track("browse", nil)
+	c.Screen("Cart")
+	c.Track("checkout", nil)
+	c.Identify("user")
+	c.SetUserProperties(map[string]any{"tier": "paid"})
+	c.SetOnce(map[string]any{"first": true})
+	c.Increment("visits")
+	c.Time("load")
+	c.TimeEnd("load", nil)
+	c.Track("override", map[string]any{"$screen_name": "Caller"})
+	finish(t, c)
+	events := next(t, ch, time.Second).Events
+	want := []string{"", "Shop", "Cart", "Cart", "Cart", "Cart", "Cart", "", "Caller"}
+	if len(events) != len(want) {
+		t.Fatal(len(events))
+	}
+	for i, event := range events {
+		got, ok := properties(t, event)["$screen_name"]
+		if ok != (want[i] != "") || ok && got != want[i] {
+			t.Errorf("%s screen = %v, want %q", event.Event, got, want[i])
+		}
+	}
+}
