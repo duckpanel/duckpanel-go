@@ -17,7 +17,7 @@ func main() {
 	out := json.NewEncoder(os.Stdout)
 	hello := map[string]any{
 		"sdk": duckpanel.SDKName, "version": duckpanel.Version, "contract": "1.3",
-		"capabilities": []string{"server", "context", "exceptions", "gzip", "instances", "await_flush", "release_on_events"},
+		"capabilities": []string{"server", "context", "exceptions", "gzip", "instances", "await_flush", "release_on_events", "groups"},
 		"skips":        map[string]string{},
 	}
 	if err := out.Encode(map[string]any{"hello": hello}); err != nil {
@@ -58,6 +58,8 @@ type command struct {
 	Endpoint                 any
 	ID                       int
 	Cmd, Key, Event, Message string
+	Type                     string
+	GroupID                  string `json:"group_id"`
 	Name, Timer              string
 	AdvanceMS                float64         `json:"advance_ms"`
 	DistinctID               json.RawMessage `json:"distinct_id"`
@@ -65,10 +67,11 @@ type command struct {
 	Context                  any
 	Options                  struct {
 		Endpoint             string
-		FlushAt              *int           `json:"flush_at"`
-		Interval             *int           `json:"flush_interval_ms"`
-		Limit                *int           `json:"max_queued_events"`
-		Shutdown             *int           `json:"shutdown_timeout_ms"`
+		FlushAt              *int `json:"flush_at"`
+		Interval             *int `json:"flush_interval_ms"`
+		Limit                *int `json:"max_queued_events"`
+		Shutdown             *int `json:"shutdown_timeout_ms"`
+		Groups               json.RawMessage
 		DefaultProps         map[string]any `json:"default_props"`
 		Time                 *int64
 		UpdateID             string `json:"update_id"`
@@ -133,7 +136,7 @@ func (a *adapter) execute(c command) (any, error) {
 		if a.client == nil {
 			return nil, nil
 		}
-	case "track", "set", "set_once", "add", "context", "capture_error", "flush", "shutdown", "clock", "time", "time_end":
+	case "track", "group", "set", "set_once", "add", "context", "capture_error", "flush", "shutdown", "clock", "time", "time_end":
 	default:
 		return nil, errors.New("unsupported command: " + c.Cmd)
 	}
@@ -208,6 +211,13 @@ func (a *adapter) execute(c command) (any, error) {
 		return key, nil
 	case "track":
 		opts := []duckpanel.TrackOption{duckpanel.WithTTL(o.TTL)}
+		if o.Groups != nil {
+			var groups map[string]string
+			if json.Unmarshal(o.Groups, &groups) != nil || groups == nil {
+				groups = map[string]string{"": ""}
+			}
+			opts = append(opts, duckpanel.WithGroups(groups))
+		}
 		if o.Time != nil {
 			opts = append(opts, duckpanel.WithTime(*o.Time))
 		}
@@ -215,6 +225,12 @@ func (a *adapter) execute(c command) (any, error) {
 			h.Track(c.Event, c.Props, opts...)
 		} else {
 			a.client.Track(id, c.Event, c.Props, opts...)
+		}
+	case "group":
+		if h != nil {
+			h.Group(c.Type, c.GroupID, c.Props)
+		} else {
+			a.client.Group(id, c.Type, c.GroupID, c.Props)
 		}
 	case "set":
 		if h != nil {

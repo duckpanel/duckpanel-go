@@ -307,3 +307,47 @@ func TestServerRecover(t *testing.T) {
 		t.Fatal(top)
 	}
 }
+
+func TestServerGroups(t *testing.T) {
+	ep, ch := server(t, nil)
+	var warnings []string
+	c := NewServerClient("k&?", ep, WithLogger(func(s string) { warnings = append(warnings, s) }), WithDefaultProps(map[string]any{"base": true}), WithRelease("v1"))
+	c.Track("u", "with", nil, WithGroups(map[string]string{"company": "a"}))
+	c.Track("u", "without", nil)
+	for _, g := range []map[string]string{{"Company": "a"}, {"company": ""}, {"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"}} {
+		c.Track("u", "invalid", nil, WithGroups(g))
+	}
+	p := map[string]any{"tier": "pro"}
+	c.Group("other", "company", "a", p)
+	c.Context("ctx", map[string]any{"request": true}).Group("company", "a", p)
+	c.Group("u", "company", "a", nil)
+	c.Group(nil, "company", "a", p)
+	c.Group("u", "Company", "a", p)
+	c.Group("u", "company", "", p)
+	c.Group("u", "company", "a", map[string]any{"bad": make(chan int)})
+	c.Track("u", "$group_set", p)
+	if err := c.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	events := next(t, ch, time.Second).Events
+	if len(events) != 7 || len(warnings) != 8 {
+		t.Fatal(len(events), warnings)
+	}
+	for i, e := range events {
+		var props map[string]any
+		if err := json.Unmarshal(e.Props, &props); err != nil {
+			t.Fatal(err)
+		}
+		groups, ok := props["$groups"]
+		if ok != (i == 0) || ok && groups.(map[string]any)["company"] != "a" {
+			t.Fatal(i, props)
+		}
+		if i >= 5 {
+			if e.Event != "$group_set" || e.DistinctID != []string{"other", "ctx"}[i-5] || props["$group_type"] != "company" || props["$group_id"] != "a" || props["$set"].(map[string]any)["tier"] != "pro" || props["base"] != true || props["$release"] != "v1" || (props["request"] == true) != (i == 6) {
+				t.Fatal(e, props)
+			}
+		} else if i >= 2 && e.Event != "invalid" {
+			t.Fatal(e)
+		}
+	}
+}

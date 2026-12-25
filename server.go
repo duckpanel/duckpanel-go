@@ -35,6 +35,13 @@ type ServerErrorOptions struct {
 func WithShutdownTimeout(d time.Duration) Option { return option(func(c *config) { c.shutdown = d }) }
 func WithDefaultProps(p map[string]any) Option   { return option(func(c *config) { c.defaults = p }) }
 
+type eventGroups map[string]string
+
+func (g eventGroups) applyTrack(c *config) { c.groups = g }
+
+// WithGroups attaches accounts to one server Track call. Device clients ignore it.
+func WithGroups(groups map[string]string) TrackOption { return eventGroups(groups) }
+
 type eventTime int64
 
 func (t eventTime) applyTrack(c *config) { v := int64(t); c.eventTime = &v }
@@ -124,16 +131,49 @@ func (h ServerContext) Track(name string, p map[string]any, opts ...TrackOption)
 		}
 	}
 	_ = h.client.client.call(context.Background(), func(w *worker) {
-		raw := internal.ValidateTrack(name, w.warn, w.defaults, w.auto, w.releaseFields, h.props, filterProps(p, w.warn))
-		if raw == nil {
-			w.Dropped++
+		var sdk map[string]any
+		if cfg.groups != nil && w.validGroups(cfg.groups) {
+			sdk = map[string]any{"$groups": cfg.groups}
+		}
+		raw := internal.ValidateTrack(name, w.warn, w.defaults, w.auto, w.releaseFields, h.props, filterProps(p, w.warn), sdk)
+		w.enqueueServer(id, name, raw, cfg)
+	})
+}
+
+func (w *worker) enqueueServer(id, name string, raw json.RawMessage, cfg config) {
+	if raw == nil {
+		w.Dropped++
+		return
+	}
+	now := w.now()
+	if cfg.eventTime != nil {
+		now = time.UnixMilli(*cfg.eventTime)
+	}
+	w.enqueue(internal.Event{Event: name, Time: now.UnixMilli(), DistinctID: id, Props: raw, TTLDays: w.defaultTTL.ForEvent(name, now, cfg.ttl, w.warn)})
+}
+
+// Group sends account properties for a distinct ID without remembering the account.
+func (c *ServerClient) Group(distinctID any, groupType, groupID string, props map[string]any) {
+	ServerContext{client: c, id: distinctID}.Group(groupType, groupID, props)
+}
+
+// Group sends account properties with the context's identity and properties.
+func (h ServerContext) Group(groupType, groupID string, props map[string]any) {
+	id := h.identity()
+	if id == "" {
+		return
+	}
+	_ = h.client.client.call(context.Background(), func(w *worker) {
+		if !w.validGroup(groupType, groupID) || props == nil {
 			return
 		}
-		now := w.now()
-		if cfg.eventTime != nil {
-			now = time.UnixMilli(*cfg.eventTime)
+		set := internal.ValidateProps(w.warn, props)
+		if set == nil {
+			return
 		}
-		w.enqueue(internal.Event{Event: name, Time: now.UnixMilli(), DistinctID: id, Props: raw, TTLDays: w.defaultTTL.ForEvent(name, now, cfg.ttl, w.warn)})
+		fields := map[string]any{"$group_type": groupType, "$group_id": groupID, "$set": set}
+		raw := internal.ValidateProps(w.warn, w.defaults, w.auto, w.releaseFields, h.props, fields)
+		w.enqueueServer(id, "$group_set", raw, config{})
 	})
 }
 

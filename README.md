@@ -165,20 +165,23 @@ and the SDK drops the call. Only `CaptureError` allows an omitted ID.
 | Client call | Effect |
 | --- | --- |
 | `Track(id, name, props, opts...)` | Queue an event using the server clock. For imports, pass `duckpanel.WithTime(ms)` with Unix milliseconds. |
+| `Group(id, groupType, groupID, props)` | Send `$group_set` for this user when props are non-nil. On a request handle, omit the user ID. |
 | `Time(id, name)` | Start a timer and return its handle. |
 | `SetUserProperties(id, props)` | Set or replace user properties (`$set`). |
 | `SetOnce(id, props)` | Set only properties that are still unset (`$set_once`). |
 | `Increment(id, name, by...)` | Add to a numeric property (`$add`), defaulting to 1. |
 | `CaptureError(err, opts...)` | Report `$error` with optional `duckpanel.ServerErrorOptions{DistinctID: id, Context: props}`. |
 
-On both clients, `Track` warns and refuses the SDK's own event names (`$error`, `$timing`, `$app_start`, `$screen_load`, `$web_vitals`, `$hang`, `$frame_stats`, `$network_stats`).
+Pass `duckpanel.WithGroups(map[string]string{"company": "acme"})` to `Track` to attach accounts to that event only. Invalid groups produce a warning and the event goes through without them. The server remembers no accounts.
+
+On both clients, `Track` warns and refuses the SDK's own event names (`$error`, `$timing`, `$app_start`, `$screen_load`, `$web_vitals`, `$hang`, `$frame_stats`, `$network_stats`, `$group_set`).
 
 Properties are `map[string]any`. Later values win in this order —
 `WithDefaultProps`, automatic properties, request properties, then caller
 properties. Automatic properties include `$platform` (`server`), `$runtime`
 (`go`) and `$runtime_version` from `runtime.Version()`.
 
-Only the server uses `WithDefaultProps`, `WithShutdownTimeout` and `WithTime`.
+Only the server uses `WithDefaultProps`, `WithShutdownTimeout`, `WithTime` and `WithGroups`.
 The device client accepts them through the shared `Option` and `TrackOption`
 types and ignores them.
 
@@ -242,5 +245,5 @@ hooks because `signal.Notify` would change the default SIGTERM behaviour.
 
 Both clients meet duckpanel contract 1.3 in the untagged suite.
 
-- [Device](docs/conformance/contract-1.3.txt) — 59 PASS / 0 FAIL / 18 SKIP (contract v1.3.0, untagged suite). Skips cover platform limits and features unavailable in headless Go (native crashes, app start, frames, network monitoring, hangs, exit reasons and screenshots).
-- [Server](docs/conformance/contract-1.3-server.txt) — 46 PASS / 0 FAIL / 1 SKIP (contract v1.3.0, untagged suite). The suite automatically skips C-SRV-8 because Go lacks the `per_request` capability.
+- [Device](docs/conformance/contract-1.3.txt) — 65 PASS / 0 FAIL / 22 SKIP (contract v1.3.0, untagged suite). Skips cover platform limits and features unavailable in headless Go (web source attribution, app start, frame measurements, network monitoring, hangs, exit reasons, screenshots and rage clicks).
+- [Server](docs/conformance/contract-1.3-server.txt) — 49 PASS / 0 FAIL / 1 SKIP (contract v1.3.0, untagged suite). The suite automatically skips C-SRV-8 because Go lacks the `per_request` capability.

@@ -12,6 +12,7 @@ type config struct {
 	server                                     bool
 	shutdown                                   time.Duration
 	defaults                                   map[string]any
+	groups                                     map[string]string
 	eventTime                                  *int64
 	beforeSend                                 func(map[string]any) map[string]any
 	now                                        func() time.Time
