@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-31)
+
+This release moves both clients to contract 1.3. You can now measure your own operations with timings, name the current screen, attach accounts to events with groups, and have every event carry its release and environment. Panics can be reported with `Recover`. Reserved event and property names are now refused or dropped with a warning; see the list below.
 
 - The server client adds `WithGroups` for a single event and `Group` to update account properties.
 - The device client adds `Group` and `ForgetGroup` to remember accounts across launches.

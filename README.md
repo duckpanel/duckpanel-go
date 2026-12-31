@@ -1,12 +1,14 @@
 # Duckpanel Go SDK
 
+The official Go SDK for [duckpanel](https://duckpanel.io), simple and affordable product analytics.
+
 ## Quick start
 
 Use Go 1.22 or later. The module suggests toolchain go1.27.5 and uses only the standard library.
 Run this in your application's module directory.
 
 ```sh
-go get github.com/duckpanel/duckpanel-go@v0.1.0
+go get github.com/duckpanel/duckpanel-go@v0.2.0
 ```
 
 Set `DUCKPANEL_KEY` to your project key. Initialise the device client once at startup.
